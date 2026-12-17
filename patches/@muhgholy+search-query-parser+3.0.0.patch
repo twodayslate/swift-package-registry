@@ -1,0 +1,64 @@
+diff --git a/node_modules/@muhgholy/search-query-parser/dist/index.cjs b/node_modules/@muhgholy/search-query-parser/dist/index.cjs
+--- a/node_modules/@muhgholy/search-query-parser/dist/index.cjs
++++ b/node_modules/@muhgholy/search-query-parser/dist/index.cjs
+@@ -89,17 +89,8 @@
+           continue;
+         }
+         if (nextChar === CHAR_LPAREN) {
+-          const value2 = readUntilDelimiter();
+-          if (value2) {
+-            tokens.push({
+-              type: "NEGATED",
+-              value: value2,
+-              raw: input.slice(startPos, position),
+-              position: startPos
+-            });
+-          } else if (input[position] === CHAR_LPAREN) {
+-            position--;
+-          }
++          tokens.push({ type: "LPAREN", value: "(", raw: "-(", position: startPos, negated: true });
++          position++;
+           continue;
+         }
+         let value = readUntilDelimiter();
+@@ -446,7 +437,7 @@
+           terms.push({
+             type: "group",
+             value: "",
+-            negated: false,
++            negated: token.negated === true,
+             terms: innerTerms
+           });
+         }
+diff --git a/node_modules/@muhgholy/search-query-parser/dist/index.js b/node_modules/@muhgholy/search-query-parser/dist/index.js
+--- a/node_modules/@muhgholy/search-query-parser/dist/index.js
++++ b/node_modules/@muhgholy/search-query-parser/dist/index.js
+@@ -87,17 +87,8 @@
+           continue;
+         }
+         if (nextChar === CHAR_LPAREN) {
+-          const value2 = readUntilDelimiter();
+-          if (value2) {
+-            tokens.push({
+-              type: "NEGATED",
+-              value: value2,
+-              raw: input.slice(startPos, position),
+-              position: startPos
+-            });
+-          } else if (input[position] === CHAR_LPAREN) {
+-            position--;
+-          }
++          tokens.push({ type: "LPAREN", value: "(", raw: "-(", position: startPos, negated: true });
++          position++;
+           continue;
+         }
+         let value = readUntilDelimiter();
+@@ -444,7 +435,7 @@
+           terms.push({
+             type: "group",
+             value: "",
+-            negated: false,
++            negated: token.negated === true,
+             terms: innerTerms
+           });
+         }

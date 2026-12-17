@@ -12,6 +12,8 @@ const registerAdd = require('../lib/add')
 const registerPackage = require('../lib/package')
 const addQueue = async.queue.mock.results[0].value
 
+let nextPackageId = 1
+
 function buildRoute (register, method, path, { isPrivate = false, created = true, fullName = 'owner/repo' } = {}) {
   const repository = {
     id: 123,
@@ -20,10 +22,17 @@ function buildRoute (register, method, path, { isPrivate = false, created = true
     owner: { login: 'owner' },
     private: isPrivate
   }
-  const storedPackage = { info: created ? repository : { full_name: 'owner/repo' }, save: jest.fn() }
+  const storedPackage = {
+    id: nextPackageId++,
+    set (key, value) { this[key] = value },
+    info: created ? repository : { full_name: 'owner/repo' },
+    save: jest.fn()
+  }
   const Package = {
+    update: jest.fn().mockResolvedValue([1]),
     findOrCreate: jest.fn().mockResolvedValue([storedPackage, created])
   }
+  storedPackage.constructor = Package
   const router = { db: { Package }, get: jest.fn(), post: jest.fn() }
   register(router)
 
@@ -70,7 +79,7 @@ test.each([true, false])('POST /add stores and queues a public repository (creat
     where: { github_id: repository.id },
     defaults: { github_id: repository.id, info: repository }
   })
-  expect(storedPackage.save).toHaveBeenCalledTimes(created ? 0 : 1)
+  expect(Package.update).toHaveBeenCalledTimes(created ? 0 : 1)
   expect(storedPackage.info).toBe(repository)
   expect(addQueue.push).toHaveBeenCalledWith({ req, package: storedPackage })
   expect(res.redirect).toHaveBeenCalledWith('owner/repo')
@@ -104,7 +113,7 @@ test.each([true, false])('GET /:owner/:repo stores and renders a public reposito
   if (created) {
     expect(parsePackageRequest).toHaveBeenCalledWith(req, storedPackage)
   }
-  expect(storedPackage.save).toHaveBeenCalledTimes(created ? 0 : 1)
+  expect(Package.update).toHaveBeenCalledTimes(created ? 0 : 1)
   expect(storedPackage.info).toBe(repository)
   expect(res.render).toHaveBeenCalledWith('package', { repository, package: storedPackage, title: 'repo' })
   expect(req.flash).not.toHaveBeenCalled()

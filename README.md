@@ -21,15 +21,21 @@ Add an exact `owner/repository` name to the JSON array; matching is case-insensi
 
 The denylist applies to manual submissions, package URLs, GitHub events, and
 processing of existing records. Canonical names returned by GitHub are checked too.
-It does not delete existing database records or purge cached/listing data.
+Existing records remain visible to moderators and are excluded from public listings.
 
 ## Development
 
 ### Setup
 
 #### Install dependencies
+
+Use the Node version in `.nvmrc` and the dependencies in `package-lock.json`.
+Keep install scripts enabled so `patch-package` applies the committed Probot
+and search parser fixes.
+
 ```sh
-npm install
+nvm use
+npm ci
 ```
 
 Setup <samp>.env</samp>. You can use <samp>.env.exmaple</samp> as a base.

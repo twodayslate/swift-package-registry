@@ -14,6 +14,7 @@ function buildRouter () {
   const SequelizeModule = Sequelize
   const Package = { findAll: jest.fn().mockResolvedValue([]) }
   const sequelize = {
+    fn: Sequelize.fn,
     json: jest.fn((value) => ({ json: value })),
     cast: jest.fn((value, type) => ({ cast: value, type })),
     where: jest.fn((left, right) => ({ left, right }))
@@ -59,14 +60,14 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
   const where = Package.findAll.mock.calls[0][0].where
   const { Op } = Sequelize
 
-  expect(where[Op.and]).toHaveLength(8)
+  expect(where[Op.and]).toHaveLength(9)
   expect(where[Op.and]).toContainEqual({ [Op.or]: [{ error: null }, { error: '' }] })
 
   const textConditions = where[Op.and].filter((condition) => {
     if (!condition[Op.or]) {
       return false
     }
-    return condition[Op.or].some((entry) => entry.info || entry['info.description'] || entry['description.name'])
+    return condition[Op.or].some((entry) => entry.left && entry.left.fn === 'COALESCE')
   })
   expect(textConditions).toHaveLength(2)
 
@@ -93,11 +94,11 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
 
   expect(sequelize.where).toHaveBeenCalledWith(
     { cast: { json: 'info.stargazers_count' }, type: 'int' },
-    { [Op.gt]: 500 }
+    { [Op.ne]: null, [Op.gt]: 500 }
   )
   expect(sequelize.where).toHaveBeenCalledWith(
     { cast: { json: 'info.pushed_at' }, type: 'timestamptz' },
-    { [Op.gte]: afterDate }
+    { [Op.ne]: null, [Op.gte]: afterDate }
   )
 })
 
@@ -110,7 +111,7 @@ test.each([
   ['swift', noErrors],
   ['swift error:yes', hasErrors],
   ['errors:yes', hasErrors],
-  ['error:timeout', { error: { [Op.iLike]: '%timeout%' } }],
+  ['error:timeout', { error: { [Op.ne]: null, [Op.iLike]: '%timeout%' } }],
   ['(error:yes OR error:no)', { [Op.or]: [hasErrors, noErrors] }]
 ])('preserves the query "%s" and applies the expected error filter', async (term, expected) => {
   parse.mockImplementation(jest.requireActual('@muhgholy/search-query-parser').parse)
@@ -124,4 +125,16 @@ test.each([
   if (expected !== noErrors) {
     expect(conditions).not.toContainEqual(noErrors)
   }
+})
+
+test('the locked parser completes nested negation without blocking the server', () => {
+  // Run in a subprocess so an infinite loop cannot hang the Jest worker.
+  const { execFileSync } = require('child_process')
+  const output = execFileSync(process.execPath, ['-e', `
+    const { parse } = require('@muhgholy/search-query-parser')
+    console.log(JSON.stringify(parse('-(alpha OR -(beta gamma))')))
+  `], { encoding: 'utf8', timeout: 3000 })
+  const [group] = JSON.parse(output)
+  expect(group).toMatchObject({ type: 'group', negated: true })
+  expect(group.terms[0].terms[1]).toMatchObject({ type: 'group', negated: true })
 })
