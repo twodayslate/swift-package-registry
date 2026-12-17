@@ -30,6 +30,7 @@ function buildRoute (register, method, path, { isPrivate = false, created = true
   }
   const Package = {
     update: jest.fn().mockResolvedValue([1]),
+    findOne: jest.fn(),
     findOrCreate: jest.fn().mockResolvedValue([storedPackage, created])
   }
   storedPackage.constructor = Package
@@ -77,7 +78,7 @@ test.each([true, false])('POST /add stores and queues a public repository (creat
 
   expect(Package.findOrCreate).toHaveBeenCalledWith({
     where: { github_id: repository.id },
-    defaults: { github_id: repository.id, info: repository }
+    defaults: { github_id: repository.id, info: repository, repository_etag: null }
   })
   expect(Package.update).toHaveBeenCalledTimes(created ? 0 : 1)
   expect(storedPackage.info).toBe(repository)
@@ -107,7 +108,7 @@ test.each([true, false])('GET /:owner/:repo stores and renders a public reposito
 
   expect(Package.findOrCreate).toHaveBeenCalledWith({
     where: { github_id: repository.id },
-    defaults: { github_id: repository.id, info: repository }
+    defaults: { github_id: repository.id, info: repository, repository_etag: null }
   })
   expect(parsePackageRequest).toHaveBeenCalledTimes(created ? 1 : 0)
   if (created) {

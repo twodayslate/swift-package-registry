@@ -82,7 +82,7 @@ test('refreshes a renamed repository before requesting releases and the default 
   Octokit.mockImplementation(() => ({ repos, request }))
   await expect(processors.parsePackageRequest({}, record)).rejects.toBe(stop)
   expect(record.info).toEqual(info)
-  expect(record.constructor.update).toHaveBeenCalledWith({ info }, expect.any(Object))
+  expect(record.constructor.update).toHaveBeenCalledWith({ info, repository_etag: null }, expect.any(Object))
   expect(listReleases).toHaveBeenCalledWith({ owner: 'new', repo: 'name' })
   expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ ref: 'main' }))
 })
