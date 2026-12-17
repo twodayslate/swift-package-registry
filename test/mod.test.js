@@ -3,6 +3,11 @@ jest.mock('../lib/process', () => ({ parsePackageRequest: jest.fn() }))
 const Sequelize = require('sequelize')
 const ejs = require('ejs')
 const { parsePackageRequest } = require('../lib/process')
+// Keep a second job waiting while the first is blocked in the deletion test.
+process.env.PROCESS_QUEUE_SIZE = '1'
+const { whenIdle, isQueued } = require('../lib/add-queue')
+const { skippedError } = require('../lib/package-visibility')
+const { searchWhere } = require('../lib/search')
 const registerMod = require('../lib/mod')
 
 const sequelize = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr', {
@@ -18,6 +23,10 @@ const filter = 'docker_100%'
 
 beforeAll(async () => {
   await Package.sync()
+})
+
+beforeEach(async () => {
+  await Package.truncate({ restartIdentity: true })
   await Package.bulkCreate([
     ['a/one', 'connect DOCKER_100% failed'],
     ['a/two', filter],
@@ -33,6 +42,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  await whenIdle()
   await Package.drop()
   await sequelize.close()
 })
@@ -67,7 +77,7 @@ test('only selected, eligible search matches are queued once', async () => {
   const term = 'error:' + filter
   const { req, res } = request(term, '1,1,3,4,5,7,8')
   await post(req, res)
-  await new Promise(resolve => setImmediate(resolve))
+  await whenIdle()
   expect(parsePackageRequest.mock.calls.map(([, pkg]) => pkg.info.full_name)).toEqual(['a/one'])
   expect(req.flash).toHaveBeenCalledWith('mod', 'Queued 1 package for processing.')
   expect(res.redirect).toHaveBeenCalledWith('/mod?term=' + encodeURIComponent(term))
@@ -78,6 +88,7 @@ test('without a query moderators can select from all packages', async () => {
   await get(req, res)
   expect(res.render.mock.calls[0][1].all_packages).toHaveLength(8)
   await post(req, res)
+  await whenIdle()
   expect(req.flash).toHaveBeenCalledWith('mod', 'Queued 3 packages for processing.')
   expect(res.redirect).toHaveBeenCalledWith('/mod')
 })
@@ -144,4 +155,63 @@ test('bulk delete removes only selected search matches and keeps the query', asy
   expect(req.flash).toHaveBeenCalledWith('mod', 'Deleted 2 packages.')
   const remaining = await Package.findAll({ order: [['id', 'ASC']] })
   expect(remaining.map(pkg => pkg.id)).toEqual([2, 3, 4, 5, 6, 8])
+})
+
+test('negated text keeps missing descriptions and excludes actual matches', async () => {
+  const rows = await Package.bulkCreate([null, { name: 'stable' }, { name: 'beta' }].map((description, index) => ({
+    info: { full_name: 'networking/repo' + index },
+    topics: ['swiftui'],
+    processing: false,
+    description
+  })))
+  const { req, res } = request('networking topic:swiftui -beta')
+  await get(req, res)
+  const matches = res.render.mock.calls[0][1].all_packages
+  expect(matches.map(pkg => pkg.id).sort()).toEqual(rows.slice(0, 2).map(pkg => pkg.id).sort())
+  req.user.isAdmin = true
+  req.body.ids = rows.map(pkg => pkg.id).join(',')
+  await deleteSelected(req, res)
+  expect(req.flash).toHaveBeenCalledWith('mod', 'Deleted 2 packages.')
+  expect(await Package.findByPk(rows[2].id)).not.toBeNull()
+})
+
+test('skipped records are visible to moderators only and cannot be retried in bulk', async () => {
+  const pkg = await Package.create({ info: { full_name: 'sample/skipped' }, processing: false, error: skippedError })
+  const term = 'error:yes sample/skipped'
+  const { req, res } = request(term)
+  await get(req, res)
+  const data = res.render.mock.calls[0][1]
+  expect(data.all_packages.map(row => row.id)).toEqual([pkg.id])
+  expect(data.canRetry(data.all_packages[0])).toBe(false)
+  expect(await Package.count({ where: searchWhere(router.db, term) })).toBe(0)
+})
+
+test('a queued package deleted before its turn never reaches the parser', async () => {
+  const [first, second] = await Package.bulkCreate(['first', 'second'].map(name => ({
+    info: { full_name: 'queue/' + name }, processing: false
+  })))
+  let release
+  const blocked = new Promise(resolve => { release = resolve })
+  let started
+  const running = new Promise(resolve => { started = resolve })
+  parsePackageRequest.mockClear().mockImplementationOnce(() => {
+    started()
+    return blocked
+  })
+  try {
+    const firstRequest = request('', String(first.id))
+    await post(firstRequest.req, firstRequest.res)
+    await running
+    const { req, res } = request('', String(second.id))
+    await post(req, res)
+    expect(isQueued(second)).toBe(true)
+    req.user.isAdmin = true
+    await deleteSelected(req, res)
+    expect(await Package.findByPk(second.id)).toBeNull()
+  } finally {
+    release()
+    await whenIdle()
+  }
+  expect(isQueued(second)).toBe(false)
+  expect(parsePackageRequest).toHaveBeenCalledTimes(1)
 })

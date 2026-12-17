@@ -3,24 +3,27 @@ jest.mock('@octokit/rest', () => ({ Octokit: jest.fn() }))
 
 const Docker = require('dockerode')
 const { Octokit } = require('@octokit/rest')
+const { skippedError } = require('../lib/package-visibility')
 const processors = require('../lib/process')
 const docker = Docker.mock.results[0].value
 
 beforeEach(() => jest.clearAllMocks())
 
 test.each(['parsePackageRequest', 'parsePackageContext', 'parsePackageRobot'])('%s skips existing denied records before GitHub or Docker access', async method => {
-  const record = { info: { full_name: 'AIROVO/RVA' }, save: jest.fn() }
+  const record = { processing: true, info: { full_name: 'AIROVO/RVA' }, save: jest.fn() }
   await expect(processors[method]({}, record)).resolves.toBe(record)
   expect(Octokit).not.toHaveBeenCalled()
   expect(docker.ping).not.toHaveBeenCalled()
-  expect(record.save).not.toHaveBeenCalled()
+  expect(record).toMatchObject({ processing: false, error: skippedError })
+  expect(record.save).toHaveBeenCalledWith({ fields: ['processing', 'error'] })
 })
 
 test('skips a legacy denied record without info', async () => {
-  const record = { full_name: 'airovo/rva', save: jest.fn() }
+  const record = { processing: true, full_name: 'airovo/rva', save: jest.fn() }
   await expect(processors.parsePackageRobot({}, record)).resolves.toBe(record)
   expect(Octokit).not.toHaveBeenCalled()
-  expect(record.save).not.toHaveBeenCalled()
+  expect(record).toMatchObject({ processing: false, error: skippedError })
+  expect(record.save).toHaveBeenCalledWith({ fields: ['processing', 'error'] })
 })
 
 test.each([
@@ -29,11 +32,12 @@ test.each([
 ])('checks canonical names before processing stale or legacy records: %j', async fields => {
   const get = jest.fn().mockResolvedValue({ data: { full_name: 'airovo/rva' } })
   Octokit.mockImplementation(() => ({ repos: { get } }))
-  const record = { ...fields, save: jest.fn() }
+  const record = { ...fields, processing: true, save: jest.fn() }
   await expect(processors.parsePackageRobot({}, record)).resolves.toBe(record)
   expect(get).toHaveBeenCalledWith({ owner: 'old-owner', repo: 'old-name' })
   expect(docker.ping).not.toHaveBeenCalled()
-  expect(record.save).not.toHaveBeenCalled()
+  expect(record).toMatchObject({ processing: false, error: skippedError })
+  expect(record.save).toHaveBeenCalledWith({ fields: ['processing', 'error'] })
 })
 
 test('continues to Docker for the separate Swift repository', async () => {
@@ -83,4 +87,17 @@ test.each([{ github_id: '42' }, { github_id: null }])('rejects a reused reposito
   expect(docker.ping).not.toHaveBeenCalled()
   expect(record.save).toHaveBeenCalledTimes(1)
   expect(record.save).toHaveBeenCalledWith({ fields: ['processing', 'error'] })
+})
+
+test('a newly private repository leaves processing without saving private metadata', async () => {
+  const info = { full_name: 'owner/repo', id: 42 }
+  const record = { info, processing: true, save: jest.fn() }
+  const get = jest.fn().mockResolvedValue({ data: { ...info, private: true, description: 'private data' } })
+  Octokit.mockImplementation(() => ({ repos: { get } }))
+  await processors.parsePackageRequest({}, record)
+  expect(record.info).toBe(info)
+  expect(record).toMatchObject({ processing: false, error: skippedError })
+  expect(record.save).toHaveBeenCalledTimes(1)
+  expect(record.save).toHaveBeenCalledWith({ fields: ['processing', 'error'] })
+  expect(docker.ping).not.toHaveBeenCalled()
 })

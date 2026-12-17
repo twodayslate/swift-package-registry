@@ -14,6 +14,7 @@ function buildRouter () {
   const SequelizeModule = Sequelize
   const Package = { findAll: jest.fn().mockResolvedValue([]) }
   const sequelize = {
+    fn: Sequelize.fn,
     json: jest.fn((value) => ({ json: value })),
     cast: jest.fn((value, type) => ({ cast: value, type })),
     where: jest.fn((left, right) => ({ left, right }))
@@ -66,7 +67,7 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
     if (!condition[Op.or]) {
       return false
     }
-    return condition[Op.or].some((entry) => entry.info || entry['info.description'] || entry['description.name'])
+    return condition[Op.or].some((entry) => entry.left && entry.left.fn === 'COALESCE')
   })
   expect(textConditions).toHaveLength(2)
 
