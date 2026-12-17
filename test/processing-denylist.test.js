@@ -9,6 +9,16 @@ const docker = Docker.mock.results[0].value
 
 beforeEach(() => jest.clearAllMocks())
 
+function storedPackage (fields) {
+  return {
+    id: 1,
+    constructor: { update: jest.fn().mockResolvedValue([1]) },
+    set (key, value) { this[key] = value },
+    save: jest.fn(),
+    ...fields
+  }
+}
+
 test.each(['parsePackageRequest', 'parsePackageContext', 'parsePackageRobot'])('%s skips existing denied records before GitHub or Docker access', async method => {
   const record = { processing: true, info: { full_name: 'AIROVO/RVA' }, save: jest.fn() }
   await expect(processors[method]({}, record)).resolves.toBe(record)
@@ -46,14 +56,14 @@ test('continues to Docker for the separate Swift repository', async () => {
   Octokit.mockImplementation(() => ({ repos: { get } }))
   const stop = new Error('Stop before starting Docker in this unit test')
   docker.ping.mockRejectedValueOnce(stop)
-  await expect(processors.parsePackageRobot({}, { info, save: jest.fn() })).rejects.toBe(stop)
+  await expect(processors.parsePackageRobot({}, storedPackage({ info }))).rejects.toBe(stop)
   expect(get).toHaveBeenCalledWith({ owner: 'airovo', repo: 'rva-swift' })
   expect(docker.ping).toHaveBeenCalledTimes(1)
 })
 
 test('a Docker outage records the error and releases a new package for retry', async () => {
   const info = { id: 42, full_name: 'owner/repo' }
-  const record = { github_id: '42', info, processing: true, error: null, save: jest.fn() }
+  const record = storedPackage({ github_id: '42', info, processing: true, error: null })
   Octokit.mockImplementation(() => ({ repos: { get: async () => ({ data: info }) } }))
   const failure = new Error('connect ECONNREFUSED /var/run/docker.sock')
   docker.ping.mockRejectedValueOnce(failure)
@@ -64,7 +74,7 @@ test('a Docker outage records the error and releases a new package for retry', a
 
 test('refreshes a renamed repository before requesting releases and the default branch', async () => {
   const info = { id: 42, full_name: 'new/name', owner: { login: 'new' }, name: 'name', default_branch: 'main' }
-  const record = { github_id: '42', info: { full_name: 'old/repo', default_branch: 'master' }, save: jest.fn() }
+  const record = storedPackage({ github_id: '42', info: { full_name: 'old/repo', default_branch: 'master' } })
   const listReleases = jest.fn().mockResolvedValue({ data: [] })
   const request = jest.fn().mockRejectedValue(new Error('No README'))
   const stop = new Error('Stop before pulling Docker image')
@@ -72,7 +82,7 @@ test('refreshes a renamed repository before requesting releases and the default 
   Octokit.mockImplementation(() => ({ repos, request }))
   await expect(processors.parsePackageRequest({}, record)).rejects.toBe(stop)
   expect(record.info).toEqual(info)
-  expect(record.save).toHaveBeenNthCalledWith(1, { fields: ['info'] })
+  expect(record.constructor.update).toHaveBeenCalledWith({ info }, expect.any(Object))
   expect(listReleases).toHaveBeenCalledWith({ owner: 'new', repo: 'name' })
   expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ ref: 'main' }))
 })

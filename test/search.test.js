@@ -126,3 +126,15 @@ test.each([
     expect(conditions).not.toContainEqual(noErrors)
   }
 })
+
+test('the locked parser completes nested negation without blocking the server', () => {
+  // Run in a subprocess so an infinite loop cannot hang the Jest worker.
+  const { execFileSync } = require('child_process')
+  const output = execFileSync(process.execPath, ['-e', `
+    const { parse } = require('@muhgholy/search-query-parser')
+    console.log(JSON.stringify(parse('-(alpha OR -(beta gamma))')))
+  `], { encoding: 'utf8', timeout: 3000 })
+  const [group] = JSON.parse(output)
+  expect(group).toMatchObject({ type: 'group', negated: true })
+  expect(group.terms[0].terms[1]).toMatchObject({ type: 'group', negated: true })
+})

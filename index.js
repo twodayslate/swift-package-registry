@@ -6,7 +6,7 @@ const bodyParser = require('body-parser')
 const { Octokit } = require('@octokit/rest')
 const { parsePackageContext } = require('./lib/process')
 const isRepositoryDenied = require('./lib/repository-denylist')
-const { publicPackageWhere, markExistingPrivate } = require('./lib/package-visibility')
+const { publicPackageWhere, markExistingPrivate, savePublicMetadata } = require('./lib/package-visibility')
 const initializeDatabase = require('./lib/initialize-database')
 const path = require('path')
 const apicache = require('apicache')
@@ -163,21 +163,21 @@ module.exports = async (app, options = {}) => {
 
     var latestRelease
     try {
-      var { data: lr } = await context.github.repos.getLatestRelease({
+      var { data: lr } = await context.octokit.rest.repos.getLatestRelease({
         owner,
         repo: name
       })
       latestRelease = lr
     } catch (err) {}
 
-    var ref = 'master'
+    var ref = repo.default_branch
     if (latestRelease) {
       ref = latestRelease.tag_name
     }
 
     var pkg
     try {
-      var { data } = await context.github.repos.getContents({
+      var { data } = await context.octokit.rest.repos.getContent({
         owner,
         repo: name,
         path: 'Package.swift',
@@ -189,13 +189,13 @@ module.exports = async (app, options = {}) => {
     }
 
     if (pkg) {
-      const { data: info } = await context.github.repos.get({
+      const { data: info } = await context.octokit.rest.repos.get({
         owner,
         repo: name
       })
 
       if (info && info.private) return markExistingPrivate(db.Package, info)
-      if (!info || isRepositoryDenied(info.full_name)) {
+      if (!info || String(info.id) !== String(repo.id) || isRepositoryDenied(info.full_name)) {
         return
       }
 
@@ -207,9 +207,9 @@ module.exports = async (app, options = {}) => {
         }
       })
 
-      _package.info = info
+      if (!await savePublicMetadata(_package, info, context.octokit)) return
       _package.is_installed = true
-      _package.save()
+      await _package.save({ fields: ['is_installed'] })
 
       parsePackageContext(context, _package).catch(err => console.error('Package processing failed', _package.id, err))
     }
@@ -219,15 +219,8 @@ module.exports = async (app, options = {}) => {
     const payload = context.payload
     app.log('An installation was ', payload.action)
 
-    // console.log(context)
-
-    const jwt = app.app.getSignedJsonWebToken()
-    context.log('jwt', jwt)
-
     if (payload.action === 'created') {
-      payload.repositories.forEach(async function (repo) {
-        addRepo(context, repo)
-      })
+      for (const repo of payload.repositories) await addRepo(context, repo)
     } else if (payload.action === 'deleted') {
       payload.repositories.forEach(async function (repo) {
         removeIsInstall(repo)
@@ -241,9 +234,7 @@ module.exports = async (app, options = {}) => {
       return
     }
     if (payload.repositories_added) {
-      payload.repositories_added.forEach(function (repo) {
-        addRepo(context, repo)
-      })
+      for (const repo of payload.repositories_added) await addRepo(context, repo)
     }
     if (payload.repositories_removed) {
       payload.repositories_removed.forEach(function (repo) {
@@ -252,7 +243,7 @@ module.exports = async (app, options = {}) => {
     }
   })
 
-  app.on(['release', 'public', 'created'], async (context) => {
+  app.on(['release', 'public', 'repository.created'], async (context) => {
     const payload = context.payload
     if (!payload) {
       return
@@ -273,12 +264,12 @@ module.exports = async (app, options = {}) => {
     const owner = repo.full_name.split('/')[0]
     const name = repo.full_name.split('/')[1]
 
-    const { data: info } = await context.github.repos.get({
+    const { data: info } = await context.octokit.rest.repos.get({
       owner,
       repo: name
     })
 
-    if (!info || isRepositoryDenied(info.full_name)) {
+    if (!info || String(info.id) !== String(repo.id) || isRepositoryDenied(info.full_name)) {
       return
     }
 
@@ -287,8 +278,7 @@ module.exports = async (app, options = {}) => {
       where: { github_id: repo.id }
     })
     if (_package) {
-      _package.info = info
-      _package.save()
+      await savePublicMetadata(_package, info, context.octokit)
     }
   }
 

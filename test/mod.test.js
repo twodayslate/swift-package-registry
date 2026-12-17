@@ -55,7 +55,7 @@ function request (term, ids) {
     body: { term, ids, token: 'secret' },
     flash: jest.fn()
   }
-  const res = { redirect: jest.fn(), sendStatus: jest.fn(), render: jest.fn() }
+  const res = { status: jest.fn(), redirect: jest.fn(), sendStatus: jest.fn(), render: jest.fn() }
   return { req, res }
 }
 
@@ -275,4 +275,25 @@ test.each(['-error:timeout', '-topic:swiftui', '-stars:>500', '-after:2024-01-01
   const { req, res } = request('sample/ ' + term)
   await get(req, res)
   expect(res.render.mock.calls[0][1].all_packages.map(pkg => pkg.info.full_name)).toEqual(['sample/missing'])
+})
+
+test.each(['private:treu', '-private:unknown', '(private:typo OR error:yes)', 'private:', 'processing:treu'])('invalid filter %s cannot target either bulk action', async term => {
+  const { req, res } = request(term, '1,2')
+  req.user.isAdmin = true
+  await get(req, res)
+  expect(res.status).toHaveBeenCalledWith(400)
+  const html = await ejs.renderFile('views/mod.ejs', res.render.mock.calls[0][1])
+  expect(html).toContain('role="alert"')
+  expect(html).not.toContain('id="bulk-actions"')
+  await post(req, res)
+  await deleteSelected(req, res)
+  expect(res.sendStatus.mock.calls).toEqual([[400], [400]])
+  expect(req.flash).not.toHaveBeenCalled()
+  expect(await Package.count()).toBe(8)
+})
+
+test('negating a grouped privacy filter keeps only public matches', async () => {
+  const { req, res } = request('-(private:true OR processing:true)')
+  await get(req, res)
+  expect(res.render.mock.calls[0][1].all_packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 7])
 })

@@ -1,4 +1,5 @@
 <div class="container" id="packages">
+	<% if (!locals.searchError) { %>
 	<h2>Processing Swift Packages</h2>
 	<table class="table table-responsive table-striped table-hover">
 		<thead class="thead-dark">
@@ -48,6 +49,7 @@
 	  </tbody>
 	</table>
 
+	<% } %>
 	<h2><%= term ? 'Matching Swift Packages' : 'All Swift Packages' %></h2>
 	<form action="/mod" method="GET" class="mb-3">
 		<label for="term">Advanced search</label>
@@ -74,7 +76,9 @@
 	<% if (locals.flash && flash.mod) { %>
 		<div class="alert alert-info" role="status"><%= flash.mod %></div>
 	<% } %>
-	<% if (!all_packages.length) { %>
+	<% if (locals.searchError) { %>
+		<div class="alert alert-danger" role="alert"><%= searchError %></div>
+	<% } else if (!all_packages.length) { %>
 		<p class="text-muted">No packages found.</p>
 	<% } else { %>
 	<form id="bulk-actions" action="/mod/process" method="POST" class="d-flex flex-wrap align-items-center mb-2">
