@@ -215,3 +215,64 @@ test('a queued package deleted before its turn never reaches the parser', async 
   expect(isQueued(second)).toBe(false)
   expect(parsePackageRequest).toHaveBeenCalledTimes(1)
 })
+
+test('private records retain diagnostics and stay visible only to moderators', async () => {
+  const { markExistingPrivate } = require('../lib/package-visibility')
+  const pkg = await Package.create({
+    github_id: 901,
+    info: { full_name: 'sample/formerly-public', private: false },
+    processing: true,
+    error: 'Docker unavailable'
+  })
+  const legacy = await Package.create({ info: { full_name: 'old/record', id: 903 } })
+  await markExistingPrivate(Package, { id: 903, private: true })
+  await legacy.reload()
+  expect(legacy.info.private).toBe(true)
+  await markExistingPrivate(Package, { id: 901, private: true, description: 'private details' })
+  await markExistingPrivate(Package, { id: 902, private: true })
+  expect(await Package.count()).toBe(10)
+  await pkg.reload()
+  expect(pkg.info).toEqual({ full_name: 'sample/formerly-public', private: true })
+  expect(pkg.processing).toBe(false)
+  expect(pkg.error).toBe('Docker unavailable')
+  const { req, res } = request('private:true')
+  await get(req, res)
+  const data = res.render.mock.calls[0][1]
+  expect(data.all_packages.map(row => row.id).sort((a, b) => a - b)).toEqual([8, pkg.id, legacy.id])
+  expect(data.all_packages.filter(data.canRetry)).toHaveLength(0)
+  const html = await ejs.renderFile('views/mod.ejs', data)
+  expect(html).toContain('sample/formerly-public')
+  expect(html).toContain('>Private</span>')
+  expect(html).toContain('Docker unavailable')
+  expect(html).not.toContain('href="/sample/formerly-public"')
+  expect(html).not.toContain('private details')
+})
+
+test('public search and all.json omit private and excluded records regardless of errors', async () => {
+  await Package.bulkCreate(['sample/secret', 'AIROVO/RVA'].map((name, index) => ({
+    info: { full_name: name, private: index === 0 }, processing: false
+  })))
+  const visible = async term => (await Package.findAll({
+    where: searchWhere(router.db, term), order: [['id', 'ASC']]
+  })).map(row => row.id)
+  expect(await visible('')).toEqual([4])
+  expect(await visible('error:yes')).toEqual([1, 2, 3])
+  let handler
+  require('../lib/api/all')({
+    db: router.db,
+    apicache: jest.fn(),
+    get: (path, cache, action) => { handler = action }
+  })
+  const rows = await new Promise(resolve => handler({}, { json: resolve }))
+  expect(rows.map(row => row.id).sort()).toEqual([1, 2, 3, 4])
+})
+
+test.each(['-error:timeout', '-topic:swiftui', '-stars:>500', '-after:2024-01-01', '-processing:true'])('%s retains missing values', async term => {
+  await Package.bulkCreate([
+    { info: { full_name: 'sample/missing' }, processing: null },
+    { info: { full_name: 'sample/matching', stargazers_count: 800, pushed_at: '2025-01-01' }, topics: ['swiftui'], error: 'timeout', processing: true }
+  ])
+  const { req, res } = request('sample/ ' + term)
+  await get(req, res)
+  expect(res.render.mock.calls[0][1].all_packages.map(pkg => pkg.info.full_name)).toEqual(['sample/missing'])
+})

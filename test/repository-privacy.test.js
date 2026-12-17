@@ -22,6 +22,7 @@ function buildRoute (register, method, path, { isPrivate = false, created = true
   }
   const storedPackage = { info: created ? repository : { full_name: 'owner/repo' }, save: jest.fn() }
   const Package = {
+    update: jest.fn().mockResolvedValue([0]),
     findOrCreate: jest.fn().mockResolvedValue([storedPackage, created])
   }
   const router = { db: { Package }, get: jest.fn(), post: jest.fn() }

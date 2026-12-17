@@ -60,7 +60,7 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
   const where = Package.findAll.mock.calls[0][0].where
   const { Op } = Sequelize
 
-  expect(where[Op.and]).toHaveLength(8)
+  expect(where[Op.and]).toHaveLength(9)
   expect(where[Op.and]).toContainEqual({ [Op.or]: [{ error: null }, { error: '' }] })
 
   const textConditions = where[Op.and].filter((condition) => {
@@ -94,11 +94,11 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
 
   expect(sequelize.where).toHaveBeenCalledWith(
     { cast: { json: 'info.stargazers_count' }, type: 'int' },
-    { [Op.gt]: 500 }
+    { [Op.ne]: null, [Op.gt]: 500 }
   )
   expect(sequelize.where).toHaveBeenCalledWith(
     { cast: { json: 'info.pushed_at' }, type: 'timestamptz' },
-    { [Op.gte]: afterDate }
+    { [Op.ne]: null, [Op.gte]: afterDate }
   )
 })
 
@@ -111,7 +111,7 @@ test.each([
   ['swift', noErrors],
   ['swift error:yes', hasErrors],
   ['errors:yes', hasErrors],
-  ['error:timeout', { error: { [Op.iLike]: '%timeout%' } }],
+  ['error:timeout', { error: { [Op.ne]: null, [Op.iLike]: '%timeout%' } }],
   ['(error:yes OR error:no)', { [Op.or]: [hasErrors, noErrors] }]
 ])('preserves the query "%s" and applies the expected error filter', async (term, expected) => {
   parse.mockImplementation(jest.requireActual('@muhgholy/search-query-parser').parse)

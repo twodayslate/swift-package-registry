@@ -6,6 +6,7 @@ const bodyParser = require('body-parser')
 const { Octokit } = require('@octokit/rest')
 const { parsePackageContext } = require('./lib/process')
 const isRepositoryDenied = require('./lib/repository-denylist')
+const { publicPackageWhere, markExistingPrivate } = require('./lib/package-visibility')
 const initializeDatabase = require('./lib/initialize-database')
 const path = require('path')
 const apicache = require('apicache')
@@ -89,7 +90,7 @@ module.exports = async (app, options = {}) => {
     res.locals.flash = req.flash()
 
     res.locals.packageCount = await db.Package.count({
-      where: { processing: false, error: null }
+      where: { ...publicPackageWhere(), processing: false, error: null }
     })
 
     next()
@@ -153,7 +154,8 @@ module.exports = async (app, options = {}) => {
   }
 
   var addRepo = async function (context, repo) {
-    if (repo.private || isRepositoryDenied(repo.full_name)) {
+    if (repo.private) return markExistingPrivate(db.Package, repo)
+    if (isRepositoryDenied(repo.full_name)) {
       return
     }
     const owner = repo.full_name.split('/')[0]
@@ -192,6 +194,7 @@ module.exports = async (app, options = {}) => {
         repo: name
       })
 
+      if (info && info.private) return markExistingPrivate(db.Package, info)
       if (!info || isRepositoryDenied(info.full_name)) {
         return
       }
@@ -251,7 +254,6 @@ module.exports = async (app, options = {}) => {
 
   app.on(['release', 'public', 'created'], async (context) => {
     const payload = context.payload
-    console.log(context.payload)
     if (!payload) {
       return
     }
@@ -280,6 +282,7 @@ module.exports = async (app, options = {}) => {
       return
     }
 
+    if (info.private) return markExistingPrivate(db.Package, info)
     const _package = await db.Package.findOne({
       where: { github_id: repo.id }
     })
@@ -300,11 +303,9 @@ module.exports = async (app, options = {}) => {
       return
     }
 
-    if (payload.repository.private) {
-      return
-    }
+    if (payload.repository.private) return markExistingPrivate(db.Package, payload.repository)
     const repo = payload.repository
 
-    updateRepoInfo(context, repo)
+    await updateRepoInfo(context, repo)
   })
 }
