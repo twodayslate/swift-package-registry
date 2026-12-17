@@ -10,6 +10,7 @@ const { publicPackageWhere, markExistingPrivate, savePublicMetadata } = require(
 const initializeDatabase = require('./lib/initialize-database')
 const path = require('path')
 const apicache = require('apicache')
+const jsonCache = require('./lib/json-cache')
 
 /**
  * This is the main entrypoint to your Probot app
@@ -58,6 +59,19 @@ module.exports = async (app, options = {}) => {
   const expressApp = express()
   expressApp.use(express.static('public'))
   expressApp.db = db
+  expressApp.apicache = apicache.middleware
+
+  // Public JSON routes only need stored package data, not sessions or GitHub.
+  const api = express.Router()
+  api.db = db
+  api.responseCache = jsonCache
+  require('./lib/api/collection')(api)
+  require('./lib/api/search')(api)
+  require('./lib/api/all')(api)
+  require('./lib/api/package')(api)
+  require('./lib/api/username')(api)
+  expressApp.use(api)
+
   expressApp.set('views', path.join(__dirname, 'views'))
   expressApp.set('view engine', 'ejs')
   expressApp.use(
@@ -69,7 +83,6 @@ module.exports = async (app, options = {}) => {
   expressApp.post(['/mod/process', '/mod/delete'], bodyParser.urlencoded({ extended: false, limit: '2mb' }))
   expressApp.use(bodyParser.urlencoded({ extended: true }))
   expressApp.use(bodyParser.json())
-  expressApp.apicache = apicache.middleware
 
   expressApp.use(async (req, res, next) => {
     console.log('setting robot', req.url)
@@ -101,14 +114,10 @@ module.exports = async (app, options = {}) => {
   require('./lib/about')(expressApp)
   require('./lib/add')(expressApp)
   require('./lib/all')(expressApp)
-  require('./lib/api/collection')(expressApp)
   require('./lib/package')(expressApp)
   require('./lib/search')(expressApp)
   require('./lib/mod')(expressApp)
   require('./lib/delete')(expressApp)
-  require('./lib/api/package')(expressApp)
-  require('./lib/api/all')(expressApp)
-  require('./lib/api/username')(expressApp)
 
   expressApp.get('/whoami', async function (req, res) {
     const octokit = await app.auth()

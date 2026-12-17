@@ -43,8 +43,8 @@ test('package page rejects denied names before fetching or creating a record', a
   expect(parsePackageRequest).not.toHaveBeenCalled()
 })
 
-test.each(['../lib/package', '../lib/api/package'])('JSON route rejects denied names in %s', async moduleName => {
-  const { router, handler, req, res } = setup(moduleName, '/:owner/:repo.json')
+test('JSON route rejects denied names', async () => {
+  const { router, handler, req, res } = setup('../lib/api/package', '/:owner/:repo.json')
   await handler(req, res)
   expect(res.status).toHaveBeenCalledWith(404)
   expect(res.json).toHaveBeenCalledWith(null)

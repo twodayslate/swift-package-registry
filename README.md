@@ -21,6 +21,61 @@ Docker is used to help validate packages. Just parsing <samp>Package.swift</samp
 
 You can access the [Swift Package Registry](https://swiftpackageregistry.com/) via [swiftpackageregistry.com](https://swiftpackageregistry.com/) (main site), [swift-packages.com](https://swift-packages.com), [swiftpkg.dev](https://swiftpkg.dev), [SVVlFT.com](https://svvlft.com), and [swiftdependencies.com](https://swiftdependencies.com).
 
+## JSON API
+
+`GET /search.json?term=markdown` returns an array of package records using the same
+advanced search syntax and ordering as `/search`. Results are sorted by star count
+descending, then repository name descending. URL-encode the `term` value when
+combining filters, for example `markdown stars:>100 -beta topic:swiftui`.
+
+Search supports phrases, negation, parentheses, `OR`, topic/tag filters, star
+counts, commit dates (`before:`, `after:`, `date:`), processing state and errors.
+The optional `topic` query parameter also accepts repeated values. An empty or
+omitted term returns all matching public packages. Private and excluded
+repositories are always hidden; packages with errors or still being processed
+are hidden unless the query explicitly filters those states.
+
+Public package JSON endpoints run before sessions, OAuth, GitHub calls and the
+package count used by HTML pages. Search responses are cached for five minutes,
+with separate entries for each query string. `/all.json` is cached for one day,
+the top collection for twelve hours, and owner collections for six hours.
+
+These cached JSON endpoints use disk storage plus a bounded memory cache for
+small responses. By default, up to 32 MiB of response bodies are retained in
+memory, with a 1 MiB limit per response and at most 256 memory entries. Larger
+responses stream from disk.
+`/all.json` always bypasses memory caching: it reads database rows in batches of
+100 and writes the JSON array incrementally, preserving the existing full-record
+response format. Concurrent misses for the same response share a build within
+each process. Files are published atomically, retain their original expiration
+across restarts, and expired files and abandoned generation directories are
+pruned during cache builds.
+
+Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
+files across deployments; the default is `.cache/json`. Set
+`JSON_CACHE_MEMORY_BYTES` and `JSON_CACHE_MEMORY_ENTRY_BYTES` to adjust the memory
+limits, or use zero to disable memory caching. Search and collection generation
+still materialize their query results on cache misses; the memory limits apply
+to retained responses, rather than total process memory.
+
+Successful package model creates, updates and deletions invalidate all cached
+JSON responses after the write commits, including processing results and
+visibility changes. A singleton `JsonCacheGenerations` row in PostgreSQL stores
+the current generation. Startup installs statement triggers that advance this
+token in the same transaction as each package change. If advancing the token
+fails, the package statement rolls back; statements affecting no rows leave the
+token unchanged. Memory and disk cleanup run after commit. Cached requests check
+that row by primary key before serving memory or disk entries, so invalidation
+reaches all workers using the
+same database, including workers with separate cache volumes. Advancing that
+token does not require a writable cache disk. Invalidation removes obsolete
+generation directories, and periodic pruning retries cleanup after disk failures
+or interrupted invalidations. Cached HTML pages continue using the process-local
+`apicache` store and are also cleared on local package writes. Clients receive
+`Cache-Control: no-cache` so they revalidate responses rather than retaining an
+outdated result until its server-side TTL expires. If the cache disk is
+unavailable, requests fall back to uncached generation.
+
 ## Repository denylist
 
 Repositories in `repository-denylist.json` are excluded from ingestion and processing.
