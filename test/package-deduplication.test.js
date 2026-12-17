@@ -58,6 +58,9 @@ async function waitForBlockedLock (pid) {
   throw new Error('Writer did not wait for the migration lock')
 }
 
+// Keep app startup on the isolated schema even when a single test runs.
+jest.doMock('../models', () => ({ sequelize: first, Package }))
+
 beforeEach(async () => {
   await first.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)
   await first.createSchema(schema)
@@ -121,7 +124,6 @@ test('startup archives exact full rows before alter-sync and enforces uniqueness
 
 test('actual app startup cleans duplicates before registration and repeat startup is idempotent', async () => {
   await Package.bulkCreate([record(1, 123), record(2, 123)])
-  jest.doMock('../models', () => ({ sequelize: first, Package }))
   const registerApp = require('..')
   const app = { log: jest.fn(), on: jest.fn() }
   await registerApp(app)
