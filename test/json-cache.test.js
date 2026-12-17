@@ -2,16 +2,27 @@ const fs = require('fs')
 const path = require('path')
 const express = require('express')
 const { once } = require('events')
-const { createJsonCache } = require('../lib/json-cache')
+const { randomUUID } = require('crypto')
+const { createJsonCache: factory } = require('../lib/json-cache')
 
 let cache
 let server
 let generate
 let options
 let directory
+let generationStore
+
+function createJsonCache (options) {
+  return factory({ generationStore, ...options })
+}
 
 beforeEach(async () => {
   directory = await fs.promises.mkdtemp(path.join(process.env.JSON_CACHE_DIR, 'cache-'))
+  let generation = randomUUID()
+  generationStore = {
+    read: jest.fn(async () => generation),
+    advance: jest.fn(async () => { generation = randomUUID(); return generation })
+  }
   cache = createJsonCache({ directory, memoryBytes: 100, entryBytes: 50 })
   options = { ttl: 60000 }
   generate = jest.fn(async () => JSON.stringify({ value: 'fresh' }))
@@ -76,7 +87,7 @@ test('memory has a byte budget and evicted responses remain available on disk', 
 
 test('expired files are regenerated instead of receiving a fresh TTL on restart', async () => {
   await body()
-  const generation = await fs.promises.readFile(path.join(directory, 'generation'), 'utf8')
+  const generation = await generationStore.read()
   const folder = path.join(directory, generation)
   const filename = (await fs.promises.readdir(folder)).find(name => name.endsWith('.json'))
   await fs.promises.utimes(path.join(folder, filename), new Date(0), new Date(0))
@@ -143,7 +154,7 @@ test('failed builds are not cached and temporary files are removed', async () =>
   })
   expect((await request()).status).toBe(500)
   expect(await body()).toEqual({ value: 'fresh' })
-  const generation = await fs.promises.readFile(path.join(directory, 'generation'), 'utf8')
+  const generation = await generationStore.read()
   expect((await fs.promises.readdir(path.join(directory, generation))).every(name => name.endsWith('.json'))).toBe(true)
   expect(generate).toHaveBeenCalledTimes(2)
 })
@@ -168,4 +179,76 @@ test('HEAD responses can be served from disk without a response body', async () 
   expect(await body()).toEqual({ value: 'fresh' })
   expect(generate).toHaveBeenCalledTimes(1)
   expect(cache.stats().memoryBytes).toBe(0)
+})
+
+test('failed disk cleanup cannot preserve stale memory or disk responses in other workers or restarts', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  await body()
+  const writer = cache
+  cache = createJsonCache({ directory })
+  await body()
+  const previous = await generationStore.read()
+  const rm = fs.promises.rm.bind(fs.promises)
+  jest.spyOn(fs.promises, 'rm').mockImplementation((filename, ...args) => {
+    if (filename === path.join(directory, previous)) {
+      return Promise.reject(Object.assign(new Error('Disk unavailable'), { code: 'EACCES' }))
+    }
+    return rm(filename, ...args)
+  })
+  generate.mockResolvedValue(JSON.stringify({ value: 'updated' }))
+  await writer.invalidate()
+  expect(await fs.promises.readdir(path.join(directory, previous))).toHaveLength(1)
+  expect(await body()).toEqual({ value: 'updated' })
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual({ value: 'updated' })
+  await writer.invalidate()
+  expect(generationStore.advance).toHaveBeenCalledTimes(2)
+  expect(await body()).toEqual({ value: 'updated' })
+})
+
+test('concurrent invalidations remove intermediate generations without deleting the active response', async () => {
+  await body()
+  const first = cache
+  const second = createJsonCache({ directory })
+  let release
+  const blocked = new Promise(resolve => { release = resolve })
+  const advance = generationStore.advance.getMockImplementation()
+  generationStore.advance.mockImplementationOnce(advance).mockImplementationOnce(async () => {
+    await blocked
+    return advance()
+  })
+  const invalidations = [first.invalidate(), second.invalidate()]
+  try {
+    await invalidations[0]
+    cache = createJsonCache({ directory })
+    await body()
+    const intermediate = await generationStore.read()
+    expect(await fs.promises.readdir(path.join(directory, intermediate))).toHaveLength(1)
+    release()
+    await invalidations[1]
+    await expect(fs.promises.stat(path.join(directory, intermediate))).rejects.toMatchObject({ code: 'ENOENT' })
+    cache = createJsonCache({ directory })
+    await body()
+    expect(await fs.promises.readdir(directory)).toEqual([await generationStore.read()])
+    expect(await body()).toEqual({ value: 'fresh' })
+  } finally {
+    release()
+    await Promise.all(invalidations)
+  }
+})
+
+test('a cache build prunes abandoned generation directories after restart', async () => {
+  await body()
+  const abandoned = path.join(directory, await generationStore.read())
+  await generationStore.advance()
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual({ value: 'fresh' })
+  await expect(fs.promises.stat(abandoned)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+test('an unavailable generation store never serves a cached response', async () => {
+  await body()
+  generationStore.read.mockRejectedValueOnce(new Error('Generation store unavailable'))
+  expect((await request()).status).toBe(500)
+  expect(await body()).toEqual({ value: 'fresh' })
 })

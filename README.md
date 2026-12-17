@@ -48,7 +48,8 @@ responses stream from disk.
 100 and writes the JSON array incrementally, preserving the existing full-record
 response format. Concurrent misses for the same response share a build within
 each process. Files are published atomically, retain their original expiration
-across restarts, and expired files are pruned during cache builds.
+across restarts, and expired files and abandoned generation directories are
+pruned during cache builds.
 
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
 files across deployments; the default is `.cache/json`. Set
@@ -59,9 +60,13 @@ to retained responses, rather than total process memory.
 
 Successful package model creates, updates and deletions invalidate all cached
 JSON responses after the write commits, including processing results and
-visibility changes. Processes sharing the same cache directory observe the
-invalidation marker before serving their memory entries. Separate cache volumes
-do not share invalidation. Cached HTML pages continue using the process-local
+visibility changes. A singleton `JsonCacheGenerations` row in PostgreSQL stores
+the current generation. Cached requests check that row by primary key before
+serving memory or disk entries, so invalidation reaches all workers using the
+same database, including workers with separate cache volumes. Advancing that
+token does not require a writable cache disk. Invalidation removes obsolete
+generation directories, and periodic pruning retries cleanup after disk failures
+or interrupted invalidations. Cached HTML pages continue using the process-local
 `apicache` store and are also cleared on local package writes. Clients receive
 `Cache-Control: no-cache` so they revalidate responses rather than retaining an
 outdated result until its server-side TTL expires. If the cache disk is

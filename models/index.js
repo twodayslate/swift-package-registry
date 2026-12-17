@@ -27,5 +27,6 @@ Object.keys(db).forEach(modelName => {
 
 db.sequelize = sequelize
 db.Sequelize = Sequelize
+require('../lib/json-cache').setGenerationStore(require('../lib/json-cache-generation')(db.JsonCacheGeneration))
 
 module.exports = db

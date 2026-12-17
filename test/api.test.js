@@ -4,8 +4,11 @@ jest.mock('../models', () => ({}))
 const express = require('express')
 const { once } = require('events')
 const Sequelize = require('sequelize')
+const fs = require('fs')
+const path = require('path')
 const apicache = require('apicache')
 const jsonCache = require('../lib/json-cache')
+const createGenerationStore = require('../lib/json-cache-generation')
 const registerApp = require('..')
 const db = require('../models')
 const { savePublicMetadata, markExistingPrivate, skippedError } = require('../lib/package-visibility')
@@ -15,7 +18,12 @@ const sequelize = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://loc
   define: { tableName: 'api_test_' + process.pid + '_' + Date.now() }
 })
 const Package = require('../models/package')(sequelize, Sequelize.DataTypes)
-Object.assign(db, { sequelize, Sequelize, Package })
+const JsonCacheGeneration = require('../models/json-cache-generation')(sequelize, Sequelize.DataTypes, {
+  tableName: Package.getTableName() + '_generation'
+})
+const generationStore = createGenerationStore(JsonCacheGeneration)
+jsonCache.setGenerationStore(generationStore)
+Object.assign(db, { sequelize, Sequelize, Package, JsonCacheGeneration })
 
 const app = {
   log: jest.fn(),
@@ -49,6 +57,7 @@ function record (fullName, metadata = {}, fields = {}) {
 }
 
 beforeAll(async () => {
+  await JsonCacheGeneration.sync()
   await Package.sync()
   const router = express()
   await registerApp(app, { getRouter: () => router })
@@ -78,6 +87,7 @@ afterAll(async () => {
   apicache.getIndex().all.forEach(key => apicache.clear(key))
   if (server) await new Promise(resolve => server.close(resolve))
   await Package.drop()
+  await JsonCacheGeneration.drop()
   await sequelize.close()
 })
 
@@ -237,4 +247,36 @@ test('findOrCreate invalidates after the outer transaction commits', async () =>
     expect(await search('newtopic')).toEqual([])
   })
   expect(await search('newtopic')).toEqual(['new/library'])
+})
+
+test('a private update invalidates durable responses despite cache disk failure and restart', async () => {
+  expect(await search('markdown')).toContain('docs/markdown')
+  const previous = await generationStore.read()
+  const folder = path.join(jsonCache.directory, previous)
+  const rm = fs.promises.rm.bind(fs.promises)
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  const remove = jest.spyOn(fs.promises, 'rm').mockImplementation((filename, ...args) => {
+    if (filename === folder) return Promise.reject(Object.assign(new Error('Disk unavailable'), { code: 'EACCES' }))
+    return rm(filename, ...args)
+  })
+  try {
+    await markExistingPrivate(Package, { id: 42 })
+    expect(await generationStore.read()).not.toBe(previous)
+    expect(await fs.promises.readdir(folder)).toHaveLength(1)
+    remove.mockRestore()
+    const restarted = jsonCache.createJsonCache({
+      directory: jsonCache.directory,
+      generationStore: createGenerationStore(JsonCacheGeneration)
+    })
+    const response = { type: jest.fn(), set: jest.fn(), send: jest.fn() }
+    await restarted.send({ originalUrl: '/search.json?term=markdown' }, response, {
+      ttl: 5 * 60 * 1000,
+      generate: async () => JSON.stringify(await Package.findAll({ where: { 'info.private': false } }))
+    })
+    expect(JSON.parse(response.send.mock.calls[0][0]).map(pkg => pkg.info.full_name)).not.toContain('docs/markdown')
+    expect(await search('markdown')).not.toContain('docs/markdown')
+  } finally {
+    remove.mockRestore()
+    jest.restoreAllMocks()
+  }
 })
