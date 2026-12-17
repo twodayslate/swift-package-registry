@@ -1,3 +1,9 @@
+jest.mock('../lib/initialize-database', () => jest.fn().mockResolvedValue({ backupTable: null }))
+jest.mock('../models', () => ({
+  sequelize: { authenticate: jest.fn() },
+  Package: { update: jest.fn().mockResolvedValue([0]) }
+}))
+
 const nock = require('nock')
 // Requiring our app implementation
 const myProbotApp = require('..')
@@ -7,7 +13,6 @@ const payload = require('./fixtures/issues.opened')
 const issueCreatedBody = { body: 'Thanks for opening this issue!' }
 const fs = require('fs')
 const path = require('path')
-const db = require('../models')
 
 describe('My Probot app', () => {
   let probot
@@ -55,10 +60,6 @@ describe('My Probot app', () => {
   afterEach(() => {
     nock.cleanAll()
     nock.enableNetConnect()
-  })
-
-  afterAll(async () => {
-    await db.sequelize.close()
   })
 })
 
