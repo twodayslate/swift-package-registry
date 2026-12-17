@@ -10,6 +10,8 @@ module.exports = (sequelize, DataTypes) => {
         notNull: { msg: 'repository inforamtion is required' }
       }
     },
+    repository_etag: DataTypes.STRING,
+    processed_etag: DataTypes.STRING,
     latest_release: DataTypes.JSONB,
     topics: DataTypes.ARRAY(DataTypes.STRING),
     processing: {

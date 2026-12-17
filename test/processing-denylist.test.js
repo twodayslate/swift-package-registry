@@ -76,13 +76,13 @@ test('refreshes a renamed repository before requesting releases and the default 
   const info = { id: 42, full_name: 'new/name', owner: { login: 'new' }, name: 'name', default_branch: 'main' }
   const record = storedPackage({ github_id: '42', info: { full_name: 'old/repo', default_branch: 'master' } })
   const listReleases = jest.fn().mockResolvedValue({ data: [] })
-  const request = jest.fn().mockRejectedValue(new Error('No README'))
+  const request = jest.fn().mockRejectedValue(Object.assign(new Error('No README'), { status: 404 }))
   const stop = new Error('Stop before pulling Docker image')
   const repos = { get: async () => ({ data: info }), listReleases, getAllTopics: jest.fn().mockRejectedValue(stop) }
   Octokit.mockImplementation(() => ({ repos, request }))
   await expect(processors.parsePackageRequest({}, record)).rejects.toBe(stop)
   expect(record.info).toEqual(info)
-  expect(record.constructor.update).toHaveBeenCalledWith({ info }, expect.any(Object))
+  expect(record.constructor.update).toHaveBeenCalledWith({ info, repository_etag: null }, expect.any(Object))
   expect(listReleases).toHaveBeenCalledWith({ owner: 'new', repo: 'name' })
   expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ ref: 'main' }))
 })

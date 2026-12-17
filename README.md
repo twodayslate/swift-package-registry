@@ -10,6 +10,13 @@ This [GitHub App](https://developer.github.com/apps/about-apps/) is a [Node.js](
 
 Only public repositories are supported. When adding packages manually, a personal access token is used to fetch information about the package. 
 
+Repository lookups on package pages, manual submissions, and processing use stored
+GitHub ETags for conditional requests. A `304 Not Modified` response reuses the
+database record. Manual submissions skip parsing when that version has already
+processed successfully; changed, unprocessed, and failed packages can be queued.
+Metadata updates from webhooks invalidate the cached ETag. The nullable validator
+columns are added by the application's normal schema synchronization at startup.
+
 Docker is used to help validate packages. Just parsing <samp>Package.swift</samp> is not always enough. It is also an additional check for Swift version compatability.
 
 You can access the [Swift Package Registry](https://swiftpackageregistry.com/) via [swiftpackageregistry.com](https://swiftpackageregistry.com/) (main site), [swift-packages.com](https://swift-packages.com), [swiftpkg.dev](https://swiftpkg.dev), [SVVlFT.com](https://svvlft.com), and [swiftdependencies.com](https://swiftdependencies.com).
