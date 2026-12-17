@@ -59,7 +59,8 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
   const where = Package.findAll.mock.calls[0][0].where
   const { Op } = Sequelize
 
-  expect(where[Op.and]).toHaveLength(7)
+  expect(where[Op.and]).toHaveLength(8)
+  expect(where[Op.and]).toContainEqual({ [Op.or]: [{ error: null }, { error: '' }] })
 
   const textConditions = where[Op.and].filter((condition) => {
     if (!condition[Op.or]) {
@@ -98,4 +99,29 @@ test('builds advanced search conditions for multiple terms, tags, and negation',
     { cast: { json: 'info.pushed_at' }, type: 'timestamptz' },
     { [Op.gte]: afterDate }
   )
+})
+
+const { Op } = Sequelize
+const noErrors = { [Op.or]: [{ error: null }, { error: '' }] }
+const hasErrors = { [Op.and]: [{ error: { [Op.ne]: null } }, { error: { [Op.ne]: '' } }] }
+
+test.each([
+  ['', noErrors],
+  ['swift', noErrors],
+  ['swift error:yes', hasErrors],
+  ['errors:yes', hasErrors],
+  ['error:timeout', { error: { [Op.iLike]: '%timeout%' } }],
+  ['(error:yes OR error:no)', { [Op.or]: [hasErrors, noErrors] }]
+])('preserves the query "%s" and applies the expected error filter', async (term, expected) => {
+  parse.mockImplementation(jest.requireActual('@muhgholy/search-query-parser').parse)
+  const { handler, Package } = buildRouter()
+  const res = { render: jest.fn() }
+  await handler({ query: { term } }, res)
+
+  expect(res.render).toHaveBeenCalledWith('search', expect.objectContaining({ term }))
+  const conditions = Package.findAll.mock.calls[0][0].where[Op.and]
+  expect(conditions).toContainEqual(expected)
+  if (expected !== noErrors) {
+    expect(conditions).not.toContainEqual(noErrors)
+  }
 })
