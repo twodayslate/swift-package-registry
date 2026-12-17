@@ -64,6 +64,8 @@ module.exports = async (app, options = {}) => {
   )
   expressApp.use(partials())
   expressApp.use(require('connect-flash')())
+  // Select All can exceed the default 100 KB when commas are URL-encoded.
+  expressApp.post(['/mod/process', '/mod/delete'], bodyParser.urlencoded({ extended: false, limit: '2mb' }))
   expressApp.use(bodyParser.urlencoded({ extended: true }))
   expressApp.use(bodyParser.json())
   expressApp.apicache = apicache.middleware
@@ -206,7 +208,7 @@ module.exports = async (app, options = {}) => {
       _package.is_installed = true
       _package.save()
 
-      parsePackageContext(context, _package)
+      parsePackageContext(context, _package).catch(err => console.error('Package processing failed', _package.id, err))
     }
   }
 
