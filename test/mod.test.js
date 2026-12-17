@@ -277,7 +277,16 @@ test.each(['-error:timeout', '-topic:swiftui', '-stars:>500', '-after:2024-01-01
   expect(res.render.mock.calls[0][1].all_packages.map(pkg => pkg.info.full_name)).toEqual(['sample/missing'])
 })
 
-test.each(['private:treu', '-private:unknown', '(private:typo OR error:yes)', 'private:', 'processing:treu'])('invalid filter %s cannot target either bulk action', async term => {
+test.each([
+  'private:treu', '-private:unknown', '(private:typo OR error:yes)', 'private:', 'processing:treu',
+  'stars:>=500', '-stars:typo', '(stars:typo OR error:yes)', 'stars:', '-star:',
+  'stargazers:""', 'stars:99999999999999999999', 'after:2024-99-99', '-before:typo',
+  '(date:typo OR error:yes)', 'after:', '-date:', 'newer:', 'date:2025-01-01-2024-01-01',
+  '-newer:typo', '-d:typo', 'indexed:', '-indexing:', 'topic:', '-tag:', 'topic:""',
+  '-(private:true', '(error:yes))', ')private:true(', 'error:"unterminated',
+  "error:'unterminated", '-()', '( )', '(OR error:yes)', 'error:yes OR', '""'
+])('invalid filter %s cannot target either bulk action', async term => {
+  parsePackageRequest.mockClear()
   const { req, res } = request(term, '1,2')
   req.user.isAdmin = true
   await get(req, res)
@@ -288,8 +297,41 @@ test.each(['private:treu', '-private:unknown', '(private:typo OR error:yes)', 'p
   await post(req, res)
   await deleteSelected(req, res)
   expect(res.sendStatus.mock.calls).toEqual([[400], [400]])
+  await whenIdle()
+  expect(parsePackageRequest).not.toHaveBeenCalled()
   expect(req.flash).not.toHaveBeenCalled()
   expect(await Package.count()).toBe(8)
+})
+
+test.each([
+  ['stars:>500 after:2024-01-01', 'high'],
+  ['star:>500 newer:2024-01-01', 'high'],
+  ['-newer:2024-01-01', 'low'],
+  ['date:2025-01-01', 'high'],
+  ['-(stars:>500 OR after:2024-01-01)', 'low']
+])('valid filter %s restricts search and bulk deletion', async (filter, expected) => {
+  const rows = await Package.bulkCreate([
+    { info: { full_name: 'validation/low', stargazers_count: 1, pushed_at: '2020-01-01' }, processing: false },
+    { info: { full_name: 'validation/high', stargazers_count: 800, pushed_at: '2025-01-01' }, processing: false }
+  ])
+  const { req, res } = request('validation/ ' + filter, rows.map(row => row.id).join(','))
+  req.user.isAdmin = true
+  await get(req, res)
+  expect(res.render.mock.calls[0][1].all_packages.map(row => row.info.full_name)).toEqual(['validation/' + expected])
+  await deleteSelected(req, res)
+  expect(req.flash).toHaveBeenCalledWith('mod', 'Deleted 1 package.')
+  const remaining = await Package.findAll({ where: { id: rows.map(row => row.id) } })
+  expect(remaining.map(row => row.info.full_name)).toEqual(['validation/' + (expected === 'high' ? 'low' : 'high')])
+})
+
+test.each([
+  String.raw`-(private:true OR "missing \"quoted\" (name)")`,
+  String.raw`-(private:true OR 'missing \'quoted\' (name)')`
+])('quoted parentheses and escaped quotes in %s remain valid', async term => {
+  const { req, res } = request(term)
+  await get(req, res)
+  expect(res.status).not.toHaveBeenCalled()
+  expect(res.render.mock.calls[0][1].all_packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7])
 })
 
 test('negating a grouped privacy filter keeps only public matches', async () => {
