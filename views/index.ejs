@@ -13,31 +13,18 @@
 
 <form class="form my-3" action="/search" method="GET">
 	<div class="input-group">
-    <input class="form-control form-control-lg" type="text" placeholder="Search Swift Package Registry" id="term" name="term">
+    <input class="form-control form-control-lg" type="text" placeholder="Find packages" aria-label="Search Swift Package Registry" id="term" name="term">
     <span class="input-group-append">
     	<button type="submit" class="btn btn-primary">Search</button>
     	</span>
     </input>
     </div>
 </form>
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    var form = document.querySelector('#index form[action="/search"]')
-    if (!form) return
-    form.addEventListener('submit', function () {
-      var input = form.querySelector('input[name="term"]')
-      if (!input) return
-      if (/\berror\s*:/i.test(input.value || '')) return
-      var value = (input.value || '').trim()
-      input.value = value ? (value + ' error:none') : 'error:none'
-    })
-  })
-</script>
 
 <div class="row">
-<div class="col-sm-8">
+<div class="col-lg-8">
 	<h2>Popular Swift Packages</h2>
-	<table class="table table-responsive table-striped table-hover">
+	<table class="table package-table table-striped table-hover">
 		<thead class="thead-dark">
 			<tr>
 			<th scope="col">Name</th>
@@ -65,7 +52,7 @@
 	</table>
 	
 </div>
-<div class="col-sm-4">
+<div class="col-lg-4">
 	<h2>Recently Added</h2>
 	<ul class="list-group list-group-flush mb-3">
 	  <% recently_created_packages.forEach(function(package){ %>

@@ -1,3 +1,70 @@
 .code-block {
 	font-family: SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace
 }
+
+.package-table {
+	table-layout: fixed;
+	overflow-wrap: anywhere;
+}
+
+.package-table th:first-child {
+	width: 35%;
+}
+
+#index .list-group-item a {
+	overflow-wrap: anywhere;
+	margin-right: .5rem;
+}
+
+@media (max-width: 575.98px) {
+	.navbar {
+		padding: .5rem;
+	}
+
+	.navbar-brand {
+		display: flex;
+		align-items: center;
+		gap: .375rem;
+		margin-right: .25rem;
+		max-width: calc(100% - 3rem);
+		font-size: clamp(.875rem, 4.5vw, 1.125rem);
+		white-space: normal;
+	}
+
+	.navbar-toggler {
+		width: 44px;
+		height: 44px;
+		padding: 0;
+	}
+
+	main > .container {
+		padding-inline: 0;
+	}
+
+	main h2 {
+		font-size: 1.5rem;
+	}
+
+	/* Keep column headings available to screen readers when rows stack. */
+	.package-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.package-table td {
+		display: block;
+	}
+
+	.package-table td:first-child {
+		font-weight: 600;
+		padding-bottom: .25rem;
+	}
+
+	.package-table td + td {
+		border-top: 0;
+		padding-top: 0;
+	}
+}
