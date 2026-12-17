@@ -339,3 +339,49 @@ test('negating a grouped privacy filter keeps only public matches', async () => 
   await get(req, res)
   expect(res.render.mock.calls[0][1].all_packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 7])
 })
+
+const allIds = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+test.each([
+  ['processing:any', allIds],
+  ['indexed:any', allIds],
+  ['-processing:any', []],
+  ['-(processing:any)', []],
+  ['-(-processing:any)', allIds],
+  ['error:yes OR processing:any', allIds],
+  ['processing:any OR error:yes', allIds],
+  ['processing:any error:no', [4, 9]],
+  ['private:true OR -processing:any', [8]],
+  ['-(private:true OR processing:any)', []],
+  ['-(private:true OR -processing:any)', [1, 2, 3, 4, 5, 6, 7, 9]]
+])('%s preserves Boolean logic in search and both bulk actions', async (term, expectedIds) => {
+  // Include NULL as well as true and false processing states.
+  await Package.create({ info: { full_name: 'a/unknown' }, processing: null })
+  parsePackageRequest.mockClear()
+  const { req, res } = request(term, allIds.join(','))
+  req.user.isAdmin = true
+  await get(req, res)
+  const matches = res.render.mock.calls[0][1].all_packages
+  expect(matches.map(row => row.id).sort((a, b) => a - b)).toEqual(expectedIds)
+
+  await post(req, res)
+  await whenIdle()
+  const retryable = expectedIds.filter(id => [1, 2, 3, 4, 9].includes(id))
+  expect(parsePackageRequest.mock.calls.map(([, pkg]) => pkg.id).sort((a, b) => a - b)).toEqual(retryable)
+  expect(req.flash).toHaveBeenCalledWith('mod', `Queued ${retryable.length} package${retryable.length === 1 ? '' : 's'} for processing.`)
+
+  await deleteSelected(req, res)
+  expect(req.flash).toHaveBeenCalledWith('mod', `Deleted ${expectedIds.length} package${expectedIds.length === 1 ? '' : 's'}.`)
+  const remaining = await Package.findAll({ order: [['id', 'ASC']] })
+  expect(remaining.map(row => row.id)).toEqual(allIds.filter(id => !expectedIds.includes(id)))
+})
+
+test.each([
+  ['processing:any', [4, 9]],
+  ['-processing:any', []],
+  ['-(processing:any)', []],
+  ['error:yes OR processing:any', [1, 2, 3, 4, 5, 6, 9]]
+])('public search with %s preserves visibility and Boolean logic', async (term, expectedIds) => {
+  await Package.create({ info: { full_name: 'a/unknown' }, processing: null })
+  const matches = await Package.findAll({ where: searchWhere(router.db, term), order: [['id', 'ASC']] })
+  expect(matches.map(row => row.id)).toEqual(expectedIds)
+})
