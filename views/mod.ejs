@@ -38,10 +38,50 @@
 	  </tbody>
 	</table>
 
-	<h2>All Swift Packages</h2>
-	<table class="table table-responsive table-striped table-hover">
+	<h2><%= term ? 'Matching Swift Packages' : 'All Swift Packages' %></h2>
+	<form action="/mod" method="GET" class="mb-3">
+		<label for="term">Advanced search</label>
+		<div class="input-group">
+			<input class="form-control" type="search" id="term" name="term" value="<%= term %>" placeholder="Search packages, e.g. error:ECONNREFUSED processing:false">
+			<div class="input-group-append">
+				<button class="btn btn-primary" type="submit">Search</button>
+				<% if (term) { %>
+					<a class="btn btn-outline-secondary" href="/mod">Clear</a>
+				<% } %>
+			</div>
+		</div>
+		<details class="mt-2 small text-muted">
+			<summary>Advanced search examples</summary>
+			<ul class="list-unstyled mb-0 mt-1">
+				<li><code>error:"connect ECONNREFUSED /var/run/docker.sock"</code> matches an error message</li>
+				<li><code>error:yes processing:false</code> finds failed packages that aren't processing</li>
+				<li><code>networking topic:swiftui -beta</code> combines keywords, topics and exclusions</li>
+				<li><code>stars:&gt;500 after:2024-01-01</code> filters by stars and last commit</li>
+			</ul>
+		</details>
+	</form>
+	<% if (locals.flash && flash.mod) { %>
+		<div class="alert alert-info" role="status"><%= flash.mod %></div>
+	<% } %>
+	<% if (!all_packages.length) { %>
+		<p class="text-muted">No packages found.</p>
+	<% } else { %>
+	<form id="bulk-actions" action="/mod/process" method="POST" class="d-flex flex-wrap align-items-center mb-2">
+		<input type="hidden" name="term" value="<%= term %>">
+		<input type="hidden" name="token" value="<%= modToken %>">
+		<input type="hidden" name="ids">
+		<button type="button" id="toggle-all" class="btn btn-outline-secondary mr-3" disabled>Select All</button>
+		<span id="selection-count" class="text-muted mr-auto" aria-live="polite">0 of <%= all_packages.length %> selected</span>
+		<button id="process-selected" class="btn btn-primary" type="submit" disabled>Process Selected</button>
+		<% if (locals.user && user.isAdmin) { %>
+			<button id="delete-selected" class="btn btn-danger ml-2" type="submit" formaction="/mod/delete" disabled>Delete Selected</button>
+		<% } %>
+	</form>
+	<div class="table-responsive">
+	<table class="table table-striped table-hover">
 		<thead class="thead-dark">
 			<tr>
+				<th scope="col"><span class="sr-only">Select</span></th>
 				<th scope="col">ID</th>
 				<th scope="col">Repository</th>
 				<th scope="col">Description</th>
@@ -55,6 +95,11 @@
 		<tbody>
 	  <% all_packages.forEach(function(package){ %>
 		<tr>
+			<td>
+				<% const retryable = !!canRetry(package) %>
+				<input type="checkbox" class="package-select" data-retryable="<%= retryable %>" value="<%= package.id %>"
+					aria-label="Select <%= package.info ? package.info.full_name : package.id %>" <%= retryable || (locals.user && user.isAdmin) ? '' : 'disabled' %>>
+			</td>
 			<td><%= package.id %></td>
 			<td><% if(package.info) { %><a href="/<%= package.info.full_name %>"><%= package.info.full_name %></a><% } else { %><%= package.full_name %><% } %></td>
 			<td><% if(package.info) { %><%= package.info.description %><% } %></td>
@@ -77,4 +122,7 @@
 	  <% }); %>
 	  </tbody>
 	</table>
+	</div>
+	<script src="/js/mod.js" defer></script>
+	<% } %>
 </div>
