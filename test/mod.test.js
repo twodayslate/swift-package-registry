@@ -260,8 +260,14 @@ test('public search and all.json omit private and excluded records regardless of
   let handler
   require('../lib/api/all')({
     db: router.db,
-    apicache: jest.fn(),
-    get: (path, cache, action) => { handler = action }
+    responseCache: {
+      send: async (req, res, { generate }) => {
+        let body = ''
+        for await (const chunk of generate()) body += chunk
+        res.json(JSON.parse(body))
+      }
+    },
+    get: (path, action) => { handler = action }
   })
   const rows = await new Promise(resolve => handler({}, { json: resolve }))
   expect(rows.map(row => row.id).sort()).toEqual([1, 2, 3, 4])

@@ -68,12 +68,14 @@
   },
   "nodemonConfig": {
     "exec": "npm start",
+    "ignore": [".cache/**"],
     "watch": [
       ".env",
       "."
     ]
   },
   "jest": {
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "setupFilesAfterEnv": ["<rootDir>/test/setup-cache.js"]
   }
 }

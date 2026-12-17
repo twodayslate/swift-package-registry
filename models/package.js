@@ -1,4 +1,24 @@
 'use strict'
+const apicache = require('apicache')
+const jsonCache = require('../lib/json-cache')
+
+async function clearCache () {
+  // Clearing by key also cancels apicache 1.x's expiration timers.
+  apicache.getIndex().all.forEach(key => apicache.clear(key))
+  await jsonCache.invalidate()
+}
+
+function invalidateCache (options) {
+  // A reader can still see old rows until the transaction commits.
+  let transaction = options.transaction
+  while (transaction && transaction.parent) transaction = transaction.parent
+  if (transaction) {
+    transaction.afterCommit(clearCache)
+  } else {
+    return clearCache()
+  }
+}
+
 module.exports = (sequelize, DataTypes) => {
   const Package = sequelize.define('Package', {
     github_id: DataTypes.BIGINT, // using this so we don't have to search in info
@@ -40,7 +60,15 @@ module.exports = (sequelize, DataTypes) => {
       defaultValue: sequelize.NOW
       // This way, the current date/time will be used to populate this column (at the moment of insertion)
     }
-  }, {})
+  }, {
+    hooks: {
+      afterSave: (pkg, options) => invalidateCache(options),
+      afterDestroy: (pkg, options) => invalidateCache(options),
+      afterBulkCreate: (packages, options) => invalidateCache(options),
+      afterBulkUpdate: invalidateCache,
+      afterBulkDestroy: invalidateCache
+    }
+  })
   Package.associate = function (models) {
     // associations can be defined here
   }
