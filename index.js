@@ -114,9 +114,10 @@ module.exports = async (app, options = {}) => {
   require('./lib/about')(expressApp)
   require('./lib/add')(expressApp)
   require('./lib/all')(expressApp)
+  // Register moderator pages before the catch-all /:owner/:repo package route.
+  require('./lib/mod')(expressApp)
   require('./lib/package')(expressApp)
   require('./lib/search')(expressApp)
-  require('./lib/mod')(expressApp)
   require('./lib/delete')(expressApp)
 
   expressApp.get('/whoami', async function (req, res) {

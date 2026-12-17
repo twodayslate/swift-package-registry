@@ -1,0 +1,38 @@
+<h2>Swift Package Moderation</h2>
+<nav aria-label="Package moderation" class="mb-3">
+	<ul class="nav nav-tabs">
+		<% [['all', 'All', '/mod'], ['processing', 'Processing', '/mod/processing'], ['duplicates', 'Duplicates', '/mod/duplicates']].forEach(function(item) { %>
+		<li class="nav-item">
+			<a class="nav-link<%= tab === item[0] ? ' active' : '' %>" href="<%= item[2] + (term ? '?term=' + encodeURIComponent(term) : '') %>" <%- tab === item[0] ? 'aria-current="page"' : '' %>><%= item[1] %></a>
+		</li>
+		<% }); %>
+	</ul>
+</nav>
+<form action="<%= tabPath %>" method="GET" class="mb-3">
+	<label for="term">Advanced search</label>
+	<div class="input-group">
+		<input class="form-control" type="search" id="term" name="term" value="<%= term %>" placeholder="Search packages, e.g. error:ECONNREFUSED processing:false">
+		<div class="input-group-append">
+			<button class="btn btn-primary" type="submit">Search</button>
+			<% if (term) { %>
+				<a class="btn btn-outline-secondary" href="<%= tabPath %>">Clear</a>
+			<% } %>
+		</div>
+	</div>
+	<details class="mt-2 small text-muted">
+		<summary>Advanced search examples</summary>
+		<ul class="list-unstyled mb-0 mt-1">
+			<li><code>private:true</code> finds registered repositories marked private</li>
+			<li><code>error:"connect ECONNREFUSED /var/run/docker.sock"</code> matches an error message</li>
+			<li><code>error:yes processing:false</code> finds failed packages that aren't processing</li>
+			<li><code>networking topic:swiftui -beta</code> combines keywords, topics and exclusions</li>
+			<li><code>stars:&gt;500 after:2024-01-01</code> filters by stars and last commit</li>
+		</ul>
+	</details>
+</form>
+<% if (locals.flash && flash.mod) { %>
+	<div class="alert alert-info" role="status"><%= flash.mod %></div>
+<% } %>
+<% if (locals.searchError) { %>
+	<div class="alert alert-danger" role="alert"><%= searchError %></div>
+<% } %>

@@ -85,6 +85,19 @@ The denylist applies to manual submissions, package URLs, GitHub events, and
 processing of existing records. Canonical names returned by GitHub are checked too.
 Existing records remain visible to moderators and are excluded from public listings.
 
+## Moderation
+
+The moderator dashboard has **All** (`/mod`), **Processing** (`/mod/processing`)
+and **Duplicates** (`/mod/duplicates`) tabs. Each supports the same advanced
+search, and switching tabs preserves the search term. Bulk processing and
+admin-only deletion stay scoped to the active tab and search.
+
+Duplicates groups records sharing a GitHub repository ID or a repository name
+(ignoring case and surrounding whitespace). It includes private, excluded,
+processing and failed records for review, with record IDs, errors and timestamps.
+Searching keeps the full group visible when any member matches. Viewing the
+page does not change any records.
+
 ## Development
 
 ### Setup
