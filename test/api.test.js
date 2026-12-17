@@ -9,6 +9,7 @@ const path = require('path')
 const apicache = require('apicache')
 const jsonCache = require('../lib/json-cache')
 const createGenerationStore = require('../lib/json-cache-generation')
+const { installPackageInvalidation } = createGenerationStore
 const registerApp = require('..')
 const db = require('../models')
 const { savePublicMetadata, markExistingPrivate, skippedError } = require('../lib/package-visibility')
@@ -59,6 +60,7 @@ function record (fullName, metadata = {}, fields = {}) {
 beforeAll(async () => {
   await JsonCacheGeneration.sync()
   await Package.sync()
+  await installPackageInvalidation(db)
   const router = express()
   await registerApp(app, { getRouter: () => router })
   router.use((err, req, res, next) => res.status(500).json({ error: err.message }))
@@ -69,6 +71,7 @@ beforeAll(async () => {
 })
 
 beforeEach(async () => {
+  jsonCache.setGenerationStore(generationStore)
   await Package.truncate({ restartIdentity: true })
   await Package.bulkCreate([
     record('docs/markdown', {}, { github_id: 42 }),
@@ -277,6 +280,49 @@ test('a private update invalidates durable responses despite cache disk failure 
     expect(await search('markdown')).not.toContain('docs/markdown')
   } finally {
     remove.mockRestore()
-    jest.restoreAllMocks()
+    console.error.mockRestore()
+  }
+})
+
+test('zero-row writes and untracked private events keep cached responses and the generation', async () => {
+  expect(await search('markdown')).toHaveLength(3)
+  const exported = await (await request('/all.json')).json()
+  const generation = await generationStore.read()
+  const stats = jsonCache.stats()
+  await markExistingPrivate(Package, { id: 999999 })
+  expect(await Package.update({ processing: false }, { where: { id: -1 } })).toEqual([0])
+  expect(await Package.destroy({ where: { id: -1 } })).toBe(0)
+  expect(await generationStore.read()).toBe(generation)
+  expect(jsonCache.stats()).toEqual(stats)
+  expect(await search('markdown')).toHaveLength(3)
+  expect(await (await request('/all.json')).json()).toEqual(exported)
+  expect(findAll).toHaveBeenCalledTimes(2)
+})
+
+test('a failed generation update rolls back an autocommitted package privacy change', async () => {
+  expect(await search('markdown')).toContain('docs/markdown')
+  const generation = await generationStore.read()
+  const blocker = await sequelize.transaction()
+  const writer = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr', {
+    logging: false,
+    define: { tableName: Package.getTableName() }
+  })
+  writer.addHook('afterConnect', connection => connection.query("SET lock_timeout = '100ms'"))
+  const OtherPackage = require('../models/package')(writer, Sequelize.DataTypes)
+  try {
+    await JsonCacheGeneration.update({ value: generation }, { where: { id: 1 }, transaction: blocker })
+    await expect(OtherPackage.update({
+      info: sequelize.literal('"info" || \'{"private": true}\'::jsonb')
+    }, { where: { github_id: 42 } })).rejects.toMatchObject({ original: { code: '55P03' } })
+    await blocker.rollback()
+    expect((await Package.findOne({ where: { github_id: 42 } })).info.private).toBe(false)
+    expect(await generationStore.read()).toBe(generation)
+    expect(await search('markdown')).toContain('docs/markdown')
+    await markExistingPrivate(Package, { id: 42 })
+    expect(await generationStore.read()).not.toBe(generation)
+    expect(await search('markdown')).not.toContain('docs/markdown')
+  } finally {
+    if (!blocker.finished) await blocker.rollback()
+    await writer.close()
   }
 })

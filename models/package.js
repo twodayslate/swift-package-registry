@@ -3,9 +3,11 @@ const apicache = require('apicache')
 const jsonCache = require('../lib/json-cache')
 
 async function clearCache () {
+  // The database trigger already advanced the token in the package transaction.
+  // Skip local cleanup as well when a bulk statement did not change any rows.
+  if (!await jsonCache.refresh()) return
   // Clearing by key also cancels apicache 1.x's expiration timers.
   apicache.getIndex().all.forEach(key => apicache.clear(key))
-  await jsonCache.invalidate()
 }
 
 function invalidateCache (options) {

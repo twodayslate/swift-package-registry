@@ -61,8 +61,12 @@ to retained responses, rather than total process memory.
 Successful package model creates, updates and deletions invalidate all cached
 JSON responses after the write commits, including processing results and
 visibility changes. A singleton `JsonCacheGenerations` row in PostgreSQL stores
-the current generation. Cached requests check that row by primary key before
-serving memory or disk entries, so invalidation reaches all workers using the
+the current generation. Startup installs statement triggers that advance this
+token in the same transaction as each package change. If advancing the token
+fails, the package statement rolls back; statements affecting no rows leave the
+token unchanged. Memory and disk cleanup run after commit. Cached requests check
+that row by primary key before serving memory or disk entries, so invalidation
+reaches all workers using the
 same database, including workers with separate cache volumes. Advancing that
 token does not require a writable cache disk. Invalidation removes obsolete
 generation directories, and periodic pruning retries cleanup after disk failures
