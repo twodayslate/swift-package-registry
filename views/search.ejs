@@ -1,7 +1,7 @@
 <div class="container" id="search">
 <form class="form my-3" action="/search" method="GET">
 	<div class="input-group">
-    <input class="form-control form-control-lg" type="text" placeholder="Search Swift Package Registry" id="term" name="term" value="<%= term %>">
+    <input class="form-control form-control-lg" type="text" placeholder="Find packages" aria-label="Search Swift Package Registry" id="term" name="term" value="<%= term %>">
     <span class="input-group-append">
     	<button type="submit" class="btn btn-primary">Search</button>
     	</span>
@@ -24,7 +24,7 @@
 </form>
 
 <h2>Swift Packages</h2>
-<table class="table table-striped table-hover table-responsive">
+<table class="table table-striped table-hover package-table">
 	<thead class="thead-dark">
 		<tr>
 		<th scope="col">Repository</th>
