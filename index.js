@@ -4,7 +4,7 @@ const partials = require('express-partials')
 const oauth = require('./lib/oauth')
 const bodyParser = require('body-parser')
 const { Octokit } = require('@octokit/rest')
-const { parsePackageContext } = require('./lib/process')
+const { enqueue } = require('./lib/add-queue')
 const isRepositoryDenied = require('./lib/repository-denylist')
 const { publicPackageWhere, markExistingPrivate, savePublicMetadata } = require('./lib/package-visibility')
 const initializeDatabase = require('./lib/initialize-database')
@@ -221,7 +221,7 @@ module.exports = async (app, options = {}) => {
       _package.is_installed = true
       await _package.save({ fields: ['is_installed'] })
 
-      parsePackageContext(context, _package).catch(err => console.error('Package processing failed', _package.id, err))
+      enqueue(context, _package)
     }
   }
 
