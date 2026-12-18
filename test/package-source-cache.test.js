@@ -123,6 +123,54 @@ test('code changes still queue normal processing on add', async () => {
   expect(client.request).not.toHaveBeenCalledWith('GET /repos/:owner/:repo/readme', expect.anything())
 })
 
+test('a missing comparison queues normal processing without changing cached parser output', async () => {
+  const pkg = await stored()
+  client.request.mockResolvedValueOnce({ data: { sha: head } })
+    .mockRejectedValueOnce(Object.assign(new Error('Comparison not found'), { status: 404 }))
+  const next = jest.fn()
+  const res = { redirect: jest.fn() }
+  await add({ body: { url: 'https://github.com/owner/repo' }, octokitWithPersonalAccessToken: client, flash: jest.fn() }, res, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(res.redirect).toHaveBeenCalledWith('owner/repo')
+  expect(enqueue).toHaveBeenCalledTimes(1)
+  expect(client.request).toHaveBeenLastCalledWith('GET /repos/{owner}/{repo}/compare/{base}...{head}', {
+    owner: 'owner', repo: 'repo', base: 'old-commit', head: 'new-commit'
+  })
+  await pkg.reload()
+  expect(pkg.processed_commit).toBe('old-commit')
+  expect(pkg.processed_etag).toBe('"repo-one"')
+  expect(pkg.dump).toEqual({ name: 'Parsed package' })
+  expect(pkg.readme).toBe('<p>Old documentation</p>')
+})
+
+test.each([403, 429, 500])('a comparison HTTP %s failure remains retryable without queueing processing', async status => {
+  const pkg = await stored()
+  const failure = Object.assign(new Error('GitHub temporarily unavailable'), { status })
+  client.request.mockResolvedValueOnce({ data: { sha: head } }).mockRejectedValueOnce(failure)
+  const next = jest.fn()
+  const res = { redirect: jest.fn() }
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await add({ body: { url: 'https://github.com/owner/repo' }, octokitWithPersonalAccessToken: client, flash: jest.fn() }, res, next)
+  } finally { log.mockRestore() }
+  expect(next).toHaveBeenCalledWith(failure)
+  expect(res.redirect).not.toHaveBeenCalled()
+  expect(enqueue).not.toHaveBeenCalled()
+  await pkg.reload()
+  expect(pkg.processed_commit).toBe('old-commit')
+  expect(pkg.processed_etag).toBe('"repo-one"')
+})
+
+test('a missing current source commit is not treated as a missing comparison', async () => {
+  const pkg = await stored()
+  const failure = Object.assign(new Error('Source commit not found'), { status: 404 })
+  client.request.mockRejectedValueOnce(failure)
+  await expect(reusePackageSource(client, pkg)).rejects.toBe(failure)
+  expect(client.request).toHaveBeenCalledTimes(1)
+  expect(pkg.processed_commit).toBe('old-commit')
+  expect(pkg.processed_etag).toBe('"repo-one"')
+})
+
 test.each(['diverged', 'behind'])('requires processing after history becomes %s', async history => {
   const pkg = await stored()
   status = history

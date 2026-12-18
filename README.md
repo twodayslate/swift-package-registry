@@ -17,8 +17,9 @@ processed successfully; changed, unprocessed, and failed packages can be queued.
 Successful parsing also records the selected ref and the cloned commit. When
 repository metadata changes, submissions reuse parser output if that source
 commit is unchanged or GitHub's comparison shows only README file changes.
-Code changes, a new selected version, incomplete comparisons, and older records
-without a known parsed commit retain normal processing behavior.
+Code changes, a new selected version, incomplete or missing comparisons, and
+older records without a known parsed commit retain normal processing behavior.
+Other comparison API failures remain retryable without queueing a rebuild.
 Metadata updates from webhooks invalidate the cached ETag. The nullable validator
 columns are added by the application's normal schema synchronization at startup.
 
@@ -61,6 +62,8 @@ README using its own ETag, separately from repository metadata. A `304` reuses
 the stored HTML without writing to the database; a `200` updates only the README
 cache. Checks use the saved release tag, or the saved source commit for tagless
 packages. Legacy tagless records without a saved commit use the default branch.
+Refreshing a saved version renews GitHub's rendered HTML and image URLs;
+source-version updates remain in the package update flow.
 Concurrent checks share one request within each process. A normalization version forces legacy cached
 HTML to refresh on its next visit, so deploying URL fixes requires no package
 reprocessing. Missing READMEs are retried after an hour. Temporary API failures
