@@ -3,12 +3,12 @@ jest.mock('../models', () => ({
   sequelize: { authenticate: jest.fn(), sync: jest.fn() },
   Package: { update: jest.fn().mockResolvedValue([0]), findOrCreate: jest.fn(), findOne: jest.fn() }
 }))
-jest.mock('../lib/process', () => ({ parsePackageContext: jest.fn().mockResolvedValue(undefined) }))
+jest.mock('../lib/add-queue', () => ({ enqueue: jest.fn() }))
 
 const { Context, ProbotOctokit } = require('probot')
 const registerApp = require('..')
 const db = require('../models')
-const { parsePackageContext } = require('../lib/process')
+const { enqueue } = require('../lib/add-queue')
 
 beforeEach(() => jest.clearAllMocks())
 
@@ -33,7 +33,7 @@ test('webhook ingestion skips denied repositories before API or database calls',
   await handler(context)
   expect(context.octokit.rest.repos.getLatestRelease).not.toHaveBeenCalled()
   expect(db.Package.findOrCreate).not.toHaveBeenCalled()
-  expect(parsePackageContext).not.toHaveBeenCalled()
+  expect(enqueue).not.toHaveBeenCalled()
 })
 
 test('webhook ingestion checks the canonical repository name', async () => {
@@ -42,7 +42,7 @@ test('webhook ingestion checks the canonical repository name', async () => {
   context.octokit.rest.repos.get.mockResolvedValue({ data: { full_name: 'airovo/rva' } })
   await handler(context)
   expect(db.Package.findOrCreate).not.toHaveBeenCalled()
-  expect(parsePackageContext).not.toHaveBeenCalled()
+  expect(enqueue).not.toHaveBeenCalled()
 })
 
 test('metadata updates skip denied repositories', async () => {
@@ -73,7 +73,7 @@ test('private metadata returned during ingestion never creates a package', async
   context.octokit.rest.repos.get.mockResolvedValue({ data: { id: 1, private: true, full_name: 'sample/repo' } })
   await handler(context)
   expect(db.Package.findOrCreate).not.toHaveBeenCalled()
-  expect(parsePackageContext).not.toHaveBeenCalled()
+  expect(enqueue).not.toHaveBeenCalled()
 })
 
 test('installation ingestion uses the locked Probot context and GitHub content API', async () => {
@@ -89,5 +89,5 @@ test('installation ingestion uses the locked Probot context and GitHub content A
   expect(context.octokit.rest.repos.getContent).toHaveBeenCalledWith({
     owner: 'sample', repo: 'library', ref: 'main', path: 'Package.swift'
   })
-  expect(parsePackageContext).toHaveBeenCalledWith(context, pkg)
+  expect(enqueue).toHaveBeenCalledWith(context, pkg, { rerunIfRunning: true })
 })

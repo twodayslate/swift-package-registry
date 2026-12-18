@@ -98,6 +98,7 @@ test.each(['owner/repo', 'owner/renamed'])('GET /:owner/:repo hides private repo
   expect(res.redirect).not.toHaveBeenCalled()
   expect(Package.findOrCreate).not.toHaveBeenCalled()
   expect(storedPackage.save).not.toHaveBeenCalled()
+  expect(addQueue.push).not.toHaveBeenCalled()
   expect(parsePackageRequest).not.toHaveBeenCalled()
 })
 
@@ -110,10 +111,11 @@ test.each([true, false])('GET /:owner/:repo stores and renders a public reposito
     where: { github_id: repository.id },
     defaults: { github_id: repository.id, info: repository, repository_etag: null }
   })
-  expect(parsePackageRequest).toHaveBeenCalledTimes(created ? 1 : 0)
+  expect(addQueue.push).toHaveBeenCalledTimes(created ? 1 : 0)
   if (created) {
-    expect(parsePackageRequest).toHaveBeenCalledWith(req, storedPackage)
+    expect(addQueue.push).toHaveBeenCalledWith({ req, package: storedPackage })
   }
+  expect(parsePackageRequest).not.toHaveBeenCalled()
   expect(Package.update).toHaveBeenCalledTimes(created ? 0 : 1)
   expect(storedPackage.info).toBe(repository)
   expect(res.render).toHaveBeenCalledWith('package', { repository, package: storedPackage, title: 'repo' })
@@ -128,5 +130,6 @@ test('GET /:owner/:repo still redirects a renamed public repository', async () =
   expect(res.redirect).toHaveBeenCalledWith('/owner/renamed')
   expect(res.render).not.toHaveBeenCalled()
   expect(Package.findOrCreate).not.toHaveBeenCalled()
+  expect(addQueue.push).not.toHaveBeenCalled()
   expect(parsePackageRequest).not.toHaveBeenCalled()
 })

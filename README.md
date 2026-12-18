@@ -17,6 +17,16 @@ processed successfully; changed, unprocessed, and failed packages can be queued.
 Metadata updates from webhooks invalidate the cached ETag. The nullable validator
 columns are added by the application's normal schema synchronization at startup.
 
+All package processing, including package pages, manual submissions, moderator
+actions and GitHub webhooks, uses the same in-memory queue within each app
+process. `PROCESS_QUEUE_SIZE` sets the maximum number of packages processed
+simultaneously and defaults to `1` when unset or invalid. Duplicate website
+submissions are skipped. Webhooks for a waiting package share its queued job;
+webhooks received during processing are combined into one follow-up job at the
+back of the queue, which reloads the package and fetches the latest release.
+The waiting queue has no explicit capacity limit and is not persisted across
+restarts; multiple app processes each have their own queue and concurrency limit.
+
 Docker is used to help validate packages. Just parsing <samp>Package.swift</samp> is not always enough. It is also an additional check for Swift version compatability.
 
 You can access the [Swift Package Registry](https://swiftpackageregistry.com/) via [swiftpackageregistry.com](https://swiftpackageregistry.com/) (main site), [swift-packages.com](https://swift-packages.com), [swiftpkg.dev](https://swiftpkg.dev), [SVVlFT.com](https://svvlft.com), and [swiftdependencies.com](https://swiftdependencies.com).

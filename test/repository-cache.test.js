@@ -1,11 +1,9 @@
-jest.mock('../lib/process', () => ({ parsePackageRequest: jest.fn().mockResolvedValue() }))
 jest.mock('../lib/add-queue', () => ({ enqueue: jest.fn() }))
 
 const Sequelize = require('sequelize')
 const nock = require('nock')
 const { Octokit } = require('@octokit/rest')
 const { enqueue } = require('../lib/add-queue')
-const { parsePackageRequest } = require('../lib/process')
 const { getRepository } = require('../lib/repository-cache')
 const { markExistingPrivate, savePublicMetadata } = require('../lib/package-visibility')
 
@@ -77,7 +75,7 @@ test('Octokit 304 responses reuse stored metadata and parser output on a package
   expect(view).toBe('package')
   expect(data.repository).toEqual(info)
   expect(data.package.dump).toEqual({ name: 'Library' })
-  expect(parsePackageRequest).not.toHaveBeenCalled()
+  expect(enqueue).not.toHaveBeenCalled()
   expect((await pkg.reload()).updatedAt).toEqual(pkg.createdAt)
 })
 
@@ -109,7 +107,7 @@ test.each([page, add])('%p stores validators on first lookup and starts processi
   const pkg = await Package.findOne()
   expect(pkg.repository_etag).toBe(etag)
   expect(pkg.processed_etag).toBeNull()
-  expect(handler === add ? enqueue : parsePackageRequest).toHaveBeenCalledTimes(1)
+  expect(enqueue).toHaveBeenCalledTimes(1)
 })
 
 test.each([undefined, { status: 304 }])('unchanged successful submissions redirect without queueing (%j)', async result => {
@@ -169,7 +167,6 @@ test.each([page, add])('%p rechecks privacy after a conditional request', async 
   await handler(request(get), res)
   expect((await pkg.reload()).info.private).toBe(true)
   expect(enqueue).not.toHaveBeenCalled()
-  expect(parsePackageRequest).not.toHaveBeenCalled()
   expect(res.render).not.toHaveBeenCalledWith('package', expect.anything())
 })
 
