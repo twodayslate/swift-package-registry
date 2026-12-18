@@ -14,6 +14,11 @@ Repository lookups on package pages, manual submissions, and processing use stor
 GitHub ETags for conditional requests. A `304 Not Modified` response reuses the
 database record. Manual submissions skip parsing when that version has already
 processed successfully; changed, unprocessed, and failed packages can be queued.
+Successful parsing also records the selected ref and the cloned commit. When
+repository metadata changes, submissions reuse parser output if that source
+commit is unchanged or GitHub's comparison shows only README file changes.
+Code changes, a new selected version, incomplete comparisons, and older records
+without a known parsed commit retain normal processing behavior.
 Metadata updates from webhooks invalidate the cached ETag. The nullable validator
 columns are added by the application's normal schema synchronization at startup.
 
@@ -44,6 +49,29 @@ and dates for the selected tag. Draft release details are never published.
 Tags without a published release use the tagged commit's date. If no eligible
 version remains, the registry uses the default branch. This discovers a package's
 latest version; resolving dependencies still uses SwiftPM inside Docker.
+
+README image paths and file links resolve against the selected tag or commit.
+Relative paths use the README's directory, including READMEs in `docs/`
+or `.github/`; leading `/` paths use the repository root. Branch-relative links
+such as `../gh-pages/image.png` are supported. Images and responsive image
+sources use raw assets, and local fragment links stay on the page.
+
+Existing package pages and successful repeat submissions check the rendered
+README using its own ETag, separately from repository metadata. A `304` reuses
+the stored HTML without writing to the database; a `200` updates only the README
+cache. Checks use the saved release tag, or the saved source commit for tagless
+packages. Legacy tagless records without a saved commit use the default branch.
+Concurrent checks share one request within each process. A normalization version forces legacy cached
+HTML to refresh on its next visit, so deploying URL fixes requires no package
+reprocessing. Missing READMEs are retried after an hour. Temporary API failures
+leave the previous HTML available on package pages and never start Docker as a
+fallback. The nullable cache columns are added by normal startup schema sync.
+
+HTTPS original URLs supplied in GitHub's `data-canonical-src` replace Camo URLs;
+HTTP originals retain GitHub's HTTPS proxy. When rendered HTML includes signed
+attachment downloads, the original README is fetched at the same ref to recover
+stable `github.com/user-attachments/assets/` links. Only the normalized HTML is
+stored; refreshing documentation does not run Swift package processing.
 
 Docker is used to help validate packages. Just parsing <samp>Package.swift</samp> is not always enough. It is also an additional check for Swift version compatability.
 

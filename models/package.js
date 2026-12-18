@@ -34,6 +34,8 @@ module.exports = (sequelize, DataTypes) => {
     },
     repository_etag: DataTypes.STRING,
     processed_etag: DataTypes.STRING,
+    processed_ref: DataTypes.TEXT,
+    processed_commit: DataTypes.STRING,
     latest_release: DataTypes.JSONB,
     topics: DataTypes.ARRAY(DataTypes.STRING),
     processing: {
@@ -46,6 +48,10 @@ module.exports = (sequelize, DataTypes) => {
     dependencies: DataTypes.JSONB, // swift package show-dependencies
     dump: DataTypes.JSONB, // swift package dump-package
     readme: DataTypes.TEXT,
+    readme_ref: DataTypes.TEXT,
+    readme_etag: DataTypes.STRING,
+    readme_version: DataTypes.INTEGER,
+    readme_fetched_at: DataTypes.DATE,
 
     is_installed: { // if the owner has this repository installed
       type: DataTypes.BOOLEAN,

@@ -52,7 +52,7 @@ const add = router.post.mock.calls.find(([path]) => path === '/add')[1]
 async function submitPackage () {
   const req = {
     body: { url: 'https://github.com/owner/repo' },
-    octokitWithPersonalAccessToken: { repos: { get } },
+    octokitWithPersonalAccessToken: new Octokit({}),
     flash: jest.fn()
   }
   const res = { status: jest.fn(), redirect: jest.fn() }
@@ -79,7 +79,7 @@ beforeEach(async () => {
     request: readmeRequest
   }))
   asyncRunCommand.mockImplementation(async (container, cmd) => ({
-    stdout: cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: 'Library', dependencies: [] }),
+    stdout: cmd[1] === 'rev-parse' ? 'a'.repeat(40) : cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: 'Library', dependencies: [] }),
     stderr: '',
     data: { ExitCode: 0, ProcessConfig: { entrypoint: cmd[0] } }
   }))
@@ -97,6 +97,8 @@ test('a successful parser run persists the validator with its output', async () 
   expect(pkg.dump.name).toBe('Library')
   expect(pkg.repository_etag).toBe(etag)
   expect(pkg.processed_etag).toBe(etag)
+  expect(pkg.processed_ref).toBe('main')
+  expect(pkg.processed_commit).toBe('a'.repeat(40))
   expect(isProcessed(pkg)).toBe(true)
 })
 
@@ -184,7 +186,7 @@ test('metadata fetched during parsing is not incorrectly marked as processed', a
 })
 
 test('an older overlapping run persists its own validator and can be refreshed by resubmission', async () => {
-  const pkg = await Package.create({ github_id: 42, info, repository_etag: etag, processed_etag: etag, processing: false })
+  const pkg = await Package.create({ github_id: 42, info, repository_etag: etag, processed_etag: etag, processing: false, processed_ref: 'main', processed_commit: 'a'.repeat(40) })
   const older = await Package.findByPk(pkg.id)
   get.mockResolvedValueOnce({ data: info, headers: { etag } })
     .mockResolvedValue({ data: info, headers: { etag: nextEtag } })
@@ -205,7 +207,7 @@ test('an older overlapping run persists its own validator and can be refreshed b
       await blocked
     }
     return {
-      stdout: cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: container.id === 'older' ? 'Older' : 'Newer', dependencies: [] }),
+      stdout: cmd[1] === 'rev-parse' ? (container.id === 'older' ? 'a' : 'b').repeat(40) : cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: container.id === 'older' ? 'Older' : 'Newer', dependencies: [] }),
       stderr: '',
       data: { ExitCode: 0 }
     }
@@ -216,6 +218,7 @@ test('an older overlapping run persists its own validator and can be refreshed b
     await parsePackageRequest({}, await Package.findByPk(pkg.id))
     await pkg.reload()
     expect(pkg.dump.name).toBe('Newer')
+    expect(pkg.processed_commit).toBe('b'.repeat(40))
     expect(isProcessed(pkg)).toBe(true)
   } finally {
     releaseOlder()
@@ -223,6 +226,7 @@ test('an older overlapping run persists its own validator and can be refreshed b
   }
   await pkg.reload()
   expect(pkg.dump.name).toBe('Older')
+  expect(pkg.processed_commit).toBe('a'.repeat(40))
   expect(pkg.repository_etag).toBe(nextEtag)
   expect(pkg.processed_etag).toBe(etag)
   expect(isProcessed(pkg)).toBe(false)
@@ -265,6 +269,17 @@ test('a missing README (404) still permits successful processing', async () => {
   expect(isProcessed(pkg)).toBe(true)
 })
 
+test('persists README image URLs relative to the README location and selected ref', async () => {
+  const pkg = await Package.create({ github_id: 42, info })
+  readmeRequest.mockResolvedValueOnce({ data: '<div id="readme" data-path="docs/README.md"><img src="./assets/logo.png"><a href="#usage">Usage</a></div>' })
+  await parsePackageRequest({}, pkg)
+  await pkg.reload()
+  expect(pkg.readme).toContain('src="https://github.com/owner/repo/raw/main/docs/assets/logo.png"')
+  expect(pkg.readme).toContain('href="#usage"')
+  expect(pkg.error).toBeNull()
+  expect(isProcessed(pkg)).toBe(true)
+})
+
 test.each([
   [[], ['v1.9.0', 'v1.10.0'], 'v1.10.0'],
   [[{ tag_name: '1.0.0' }], ['v1.10.0'], 'v1.10.0'],
@@ -278,7 +293,7 @@ test.each([
   const date = '2025-01-02T03:04:05Z'
   const render = jest.fn().mockResolvedValue({ data: '<p>Release notes</p>' })
   readmeRequest.mockImplementation(async route => route.endsWith('/readme')
-    ? { data: '<p>Readme</p>' }
+    ? { data: '<p>Readme</p><img src="./assets/logo.png">' }
     : { data: { commit: { committer: { date } } } })
   Octokit.mockImplementation(() => ({
     repos: { get, getAllTopics: async () => ({ data: { names: ['swift'] } }) },
@@ -295,6 +310,7 @@ test.each([
   expect(docker.pull).toHaveBeenCalledWith('swift:latest', { platform: 'linux/amd64' })
   expect(docker.createContainer).toHaveBeenCalledWith(expect.objectContaining({ Image: 'swift:latest' }))
   expect(readmeRequest).toHaveBeenCalledWith('GET /repos/:owner/:repo/readme', expect.objectContaining({ ref: expected }))
+  expect(pkg.readme).toContain('src="https://github.com/owner/repo/raw/' + encodeURIComponent(expected) + '/assets/logo.png"')
   expect(asyncRunCommand).toHaveBeenCalledWith(expect.anything(), [
     'git', 'clone', 'https://github.com/owner/repo.git', '--recurse-submodules', '--branch', expected, '--single-branch', 'package'
   ], '/usr/src/')
@@ -372,7 +388,7 @@ test.each([false, true])('new releases during parsing refresh the stored release
   const blocked = new Promise(resolve => { finish = resolve })
   const refs = []
   asyncRunCommand.mockImplementation(async (container, cmd) => {
-    if (cmd[0] === 'git') {
+    if (cmd[0] === 'git' && cmd[1] === 'clone') {
       container.ref = cmd[cmd.indexOf('--branch') + 1]
       refs.push(container.ref)
       if (refs.length === 1) {
@@ -382,7 +398,7 @@ test.each([false, true])('new releases during parsing refresh the stored release
       }
     }
     return {
-      stdout: cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: container.ref, dependencies: [] }),
+      stdout: cmd[1] === 'rev-parse' ? 'c'.repeat(40) : cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: container.ref, dependencies: [] }),
       stderr: '',
       data: { ExitCode: 0 }
     }
