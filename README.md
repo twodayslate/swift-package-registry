@@ -125,7 +125,9 @@ uses the programmatic runner in `app.js`, which does not install Probot's defaul
 homepage redirect. The old Probot patch is therefore no longer necessary. Use
 `npm start` rather than `probot run ./index.js`, which would claim `/` for Probot.
 The listener defaults to `0.0.0.0` for containers and reverse proxies; set `HOST`
-to override it. Browser libraries are installed from npm and served under `/vendor/`.
+to override it. GitHub webhook deliveries default to `POST /`, preserving existing
+GitHub App settings while the website serves `GET /`. Set `WEBHOOK_PATH` to use a
+custom webhook path. Browser libraries are installed from npm and served under `/vendor/`.
 
 The security overrides in `package.json` update Sequelize's UUID implementation,
 Jest's glob and minimatch dependencies, and the linter cache's rimraf dependency.

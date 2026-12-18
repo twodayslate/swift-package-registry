@@ -30,6 +30,11 @@ beforeAll(async () => {
   github = nock('https://api.github.com').persist().get('/app').reply(200, {
     name: 'Swift Package Registry', html_url: 'https://github.com/apps/registry', owner: { id: 1 }
   })
+  server = await startRunner()
+  origin = 'http://127.0.0.1:' + server.port
+})
+
+async function startRunner (env = {}) {
   const portFinder = createServer().listen(0, '127.0.0.1')
   await once(portFinder, 'listening')
   const port = portFinder.address().port
@@ -38,24 +43,25 @@ beforeAll(async () => {
   fs.writeFileSync(require('path').join(envDirectory, '.env'), '')
   const cwd = jest.spyOn(process, 'cwd').mockReturnValue(envDirectory)
   try {
-    server = await start({
+    return await start({
       env: {
         NODE_ENV: 'production',
         APP_ID: '123',
         PRIVATE_KEY: fs.readFileSync(require('path').join(__dirname, 'fixtures/mock-cert.pem'), 'utf8'),
         WEBHOOK_SECRET: secret,
+        WEBHOOK_PATH: '',
         HOST: '',
         PORT: String(port),
         LOG_LEVEL: 'fatal',
-        WEBHOOK_PROXY_URL: ''
+        WEBHOOK_PROXY_URL: '',
+        ...env
       }
     })
   } finally {
     cwd.mockRestore()
     fs.rmSync(envDirectory, { recursive: true, force: true })
   }
-  origin = 'http://127.0.0.1:' + server.port
-})
+}
 
 afterAll(async () => {
   if (server) await server.stop()
@@ -73,6 +79,9 @@ test('the production runner serves the registry homepage without the old Probot 
   expect(html).toContain('Popular Swift Packages')
   expect(html).toContain('/vendor/bootstrap/js/bootstrap.bundle.min.js')
   expect(github.isDone()).toBe(true)
+  const head = await fetch(origin, { method: 'HEAD', redirect: 'manual' })
+  expect(head.status).toBe(200)
+  expect(head.headers.get('location')).toBeNull()
 })
 
 test.each([
@@ -125,13 +134,18 @@ test('OAuth callback stores a token and the updated Octokit and UUID packages re
   expect(user.isDone()).toBe(true)
 })
 
-async function webhook (signature) {
-  const body = JSON.stringify({ action: 'created', installation: { id: 2 }, repository })
-  return fetch(origin + '/api/github/webhooks', {
+async function webhook ({
+  signature,
+  url = origin + '/',
+  event = 'star',
+  payload = { action: 'created', installation: { id: 2 }, repository }
+} = {}) {
+  const body = JSON.stringify(payload)
+  return fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-github-event': 'star',
+      'x-github-event': event,
       'x-github-delivery': 'test-delivery',
       'x-hub-signature-256': signature || 'sha256=' + createHmac('sha256', secret).update(body).digest('hex')
     },
@@ -139,7 +153,7 @@ async function webhook (signature) {
   })
 }
 
-test('a signed webhook authenticates the installation and updates repository metadata on the same server', async () => {
+test('a signed webhook at / authenticates the installation and updates repository metadata alongside the homepage', async () => {
   const token = nock('https://api.github.com').post('/app/installations/2/access_tokens')
     .reply(201, { token: 'installation-token', expires_at: new Date(Date.now() + 3600000).toISOString() })
   const repo = nock('https://api.github.com').get('/repos/owner/repo').reply(200, repository)
@@ -155,7 +169,21 @@ test('a signed webhook authenticates the installation and updates repository met
 
 test('invalid webhook signatures are rejected before reaching the application', async () => {
   db.Package.findOne.mockClear()
-  const response = await webhook('sha256=' + '0'.repeat(64))
+  const response = await webhook({ signature: 'sha256=' + '0'.repeat(64) })
   expect(response.status).toBe(400)
   expect(db.Package.findOne).not.toHaveBeenCalled()
+})
+
+test('an explicit WEBHOOK_PATH receives signed GitHub deliveries', async () => {
+  const customServer = await startRunner({ WEBHOOK_PATH: '/custom-webhooks' })
+  try {
+    const response = await webhook({
+      url: 'http://127.0.0.1:' + customServer.port + '/custom-webhooks',
+      event: 'ping',
+      payload: { zen: 'Keep packages current' }
+    })
+    expect(response.status).toBe(200)
+  } finally {
+    await customServer.stop()
+  }
 })
