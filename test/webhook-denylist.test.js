@@ -22,7 +22,7 @@ async function setup () {
     payload: { repository: { id: 1, full_name: 'AIROVO/RVA' } }
   }, octokit, app.log)
   const repos = context.octokit.rest.repos
-  jest.spyOn(repos, 'getLatestRelease').mockResolvedValue({ data: null })
+  jest.spyOn(context.octokit, 'paginate').mockResolvedValue([])
   jest.spyOn(repos, 'getContent').mockResolvedValue({ data: {} })
   jest.spyOn(repos, 'get').mockResolvedValue({ data: null })
   return { app, handler, context }
@@ -31,7 +31,7 @@ async function setup () {
 test('webhook ingestion skips denied repositories before API or database calls', async () => {
   const { handler, context } = await setup()
   await handler(context)
-  expect(context.octokit.rest.repos.getLatestRelease).not.toHaveBeenCalled()
+  expect(context.octokit.paginate).not.toHaveBeenCalled()
   expect(db.Package.findOrCreate).not.toHaveBeenCalled()
   expect(enqueue).not.toHaveBeenCalled()
 })
@@ -88,6 +88,31 @@ test('installation ingestion uses the locked Probot context and GitHub content A
   await handler(context)
   expect(context.octokit.rest.repos.getContent).toHaveBeenCalledWith({
     owner: 'sample', repo: 'library', ref: 'main', path: 'Package.swift'
+  })
+  expect(enqueue).toHaveBeenCalledWith(context, pkg, { rerunIfRunning: true })
+})
+
+test.each([
+  [[], ['v1.9.0', 'v1.10.0'], 'v1.10.0'],
+  [[{ tag_name: '1.0.0' }], ['v1.10.0'], 'v1.10.0'],
+  [[{ tag_name: '1.9.0' }, { tag_name: 'v2.0.0' }], ['1.10.0', 'v2.0.0'], 'v2.0.0'],
+  [[{ tag_name: '1.1.0', prerelease: true }], ['1.0.0', '1.1.0'], '1.0.0'],
+  [[], ['1.0.0', 'v1.2'], 'v1.2']
+])('webhook ingestion checks Package.swift at the greatest version: %j, %j', async (releases, tags, ref) => {
+  const { handler, context } = await setup()
+  const info = { id: 42, full_name: 'sample/library', private: false, default_branch: 'main' }
+  context.payload.repository = info
+  context.octokit.paginate.mockImplementation(async route => route.endsWith('/releases')
+    ? releases
+    : tags.map(name => ({ name, commit: { sha: 'abc123' } })))
+  jest.spyOn(context.octokit, 'request').mockResolvedValue({ data: { commit: { committer: { date: '2025-01-01T00:00:00Z' } } } })
+  context.octokit.rest.repos.get.mockResolvedValue({ data: info })
+  const pkg = { id: 1, github_id: '42', info, constructor: db.Package, save: jest.fn(), set: jest.fn() }
+  db.Package.findOrCreate.mockResolvedValueOnce([pkg, true])
+  db.Package.update.mockResolvedValueOnce([1])
+  await handler(context)
+  expect(context.octokit.rest.repos.getContent).toHaveBeenCalledWith({
+    owner: 'sample', repo: 'library', ref, path: 'Package.swift'
   })
   expect(enqueue).toHaveBeenCalledWith(context, pkg, { rerunIfRunning: true })
 })

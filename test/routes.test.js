@@ -258,6 +258,16 @@ describe.each(['standalone', 'passenger'])('%s HTTP route coverage', mode => {
       .toEqual(routes.filter(route => !route.native).map(({ method, route }) => method + ' ' + route).sort())
   })
 
+  test.each([
+    ['v1.2', '1.2.0'],
+    ['v1.2.3-dev.1', '1.2.3-dev.1']
+  ])('the package installation snippet normalizes tag %s to %s', async (tag, version) => {
+    record.latest_release.tag_name = tag
+    const response = await request('GET', '/owner/repo')
+    expect(response.status).toBe(200)
+    expect(response.text).toContain('.upToNextMajor(from: &quot;' + version + '&quot;)')
+  })
+
   test.each(routes)('$method $route works with valid inputs and permissions', async example => {
     const url = example.url || example.route
     const options = { auth: example.auth, headers: {} }

@@ -27,6 +27,19 @@ back of the queue, which reloads the package and fetches the latest release.
 The waiting queue has no explicit capacity limit and is not persisted across
 restarts; multiple app processes each have their own queue and concurrency limit.
 
+Processing discovers versions from Git tags using SwiftPM's
+[tag parser](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/Basics/Version%2BExtensions.swift)
+and [ordering and tag preferences](https://github.com/swiftlang/swift-package-manager/blob/main/Sources/Workspace/PackageContainer/SourceControlPackageContainer.swift).
+It selects the greatest eligible version, accepts a `v` prefix and two-component
+versions such as `1.2`, and prefers more specific tags and then tags without a `v`
+prefix for equivalent versions. GitHub releases marked prerelease are excluded,
+including equivalent version tags pointing to the same commit. Other prerelease
+tags remain discoverable. Published GitHub releases provide names, notes, links
+and dates for the selected tag. Draft release details are never published.
+Tags without a published release use the tagged commit's date. If no version tag
+exists, the registry uses the default branch. This discovers a package's latest
+version; resolving dependencies still uses SwiftPM inside Docker.
+
 Docker is used to help validate packages. Just parsing <samp>Package.swift</samp> is not always enough. It is also an additional check for Swift version compatability.
 
 You can access the [Swift Package Registry](https://swiftpackageregistry.com/) via [swiftpackageregistry.com](https://swiftpackageregistry.com/) (main site), [swift-packages.com](https://swift-packages.com), [swiftpkg.dev](https://swiftpkg.dev), [SVVlFT.com](https://svvlft.com), and [swiftdependencies.com](https://swiftdependencies.com).

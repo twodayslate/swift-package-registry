@@ -11,6 +11,7 @@ const initializeDatabase = require('./lib/initialize-database')
 const path = require('path')
 const apicache = require('apicache')
 const jsonCache = require('./lib/json-cache')
+const latestRelease = require('./lib/latest-release')
 
 /**
  * This is the main entrypoint to your Probot app
@@ -184,19 +185,8 @@ module.exports = async (app, options = {}) => {
     const owner = repo.full_name.split('/')[0]
     const name = repo.full_name.split('/')[1]
 
-    var latestRelease
-    try {
-      var { data: lr } = await context.octokit.rest.repos.getLatestRelease({
-        owner,
-        repo: name
-      })
-      latestRelease = lr
-    } catch (err) {}
-
-    var ref = repo.default_branch
-    if (latestRelease) {
-      ref = latestRelease.tag_name
-    }
+    const release = await latestRelease(context.octokit, repo)
+    const ref = release ? release.tag_name : repo.default_branch
 
     var pkg
     try {

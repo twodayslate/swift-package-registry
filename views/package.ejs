@@ -57,7 +57,7 @@
 							</h2>
 
 							<% var release = package.info.default_branch %>
-							<% if (package.latest_release) { release = package.latest_release.tag_name.replace('v','')} %>
+							<% if (package.latest_release) { release = version || package.latest_release.tag_name } %>
 
 							<h3 class="flex-fill align-self-baseline text-muted mx-1"><%= release %></h3>
 						</div>
@@ -86,7 +86,7 @@
 
 	 					<% if (package.latest_release) { %>
 			 				<div class="input-group mb-3">
-								<input readonly value=".Package(url: &quot;<%= package.info.clone_url %>&quot;, .upToNextMajor(from: &quot;<%= package.latest_release.tag_name.replace("v", "") %>&quot;))" class="form-control code-block" id="release-copy">
+								<input readonly value=".Package(url: &quot;<%= package.info.clone_url %>&quot;, .upToNextMajor(from: &quot;<%= version || package.latest_release.tag_name %>&quot;))" class="form-control code-block" id="release-copy">
 
 									<button class="btn clippy btn-secondary" data-clipboard-target="#release-copy" aria-label="Copy">
 									<i class="fa-regular fa-copy" aria-hidden="true"></i><span class="d-none" aria-hidden="true"> Copy</span>

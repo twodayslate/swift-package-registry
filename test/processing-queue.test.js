@@ -65,9 +65,9 @@ test.each(['release', 'public', 'repository.created', 'installation', 'installat
         repositories_added: [packages[3].info]
       },
       octokit: {
+        paginate: jest.fn().mockResolvedValue([]),
         rest: {
           repos: {
-            getLatestRelease: jest.fn().mockResolvedValue({ data: null }),
             getContent: jest.fn().mockResolvedValue({ data: {} }),
             get: jest.fn().mockResolvedValue({ data: packages[3].info })
           }
