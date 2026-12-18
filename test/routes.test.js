@@ -259,12 +259,10 @@ describe.each(['standalone', 'passenger'])('%s HTTP route coverage', mode => {
   })
 
   test.each([
-    ['v1.2', '1.2.0', undefined],
-    ['v1.2.3-dev.1', '1.2.3-dev.1', undefined],
-    ['v1.2@swift-6', '1.2.0', '1.2.0']
-  ])('the package installation snippet normalizes tag %s to %s', async (tag, version, storedVersion) => {
+    ['v1.2', '1.2.0'],
+    ['v1.2.3-dev.1', '1.2.3-dev.1']
+  ])('the package installation snippet normalizes tag %s to %s', async (tag, version) => {
     record.latest_release.tag_name = tag
-    record.latest_release.version = storedVersion
     const response = await request('GET', '/owner/repo')
     expect(response.status).toBe(200)
     expect(response.text).toContain('.upToNextMajor(from: &quot;' + version + '&quot;)')

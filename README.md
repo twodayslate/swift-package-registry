@@ -34,10 +34,12 @@ It selects the greatest eligible version, accepts a `v` prefix and two-component
 versions such as `1.2`, and prefers more specific tags and then tags without a `v`
 prefix for equivalent versions. GitHub releases marked prerelease are excluded,
 including equivalent version tags pointing to the same commit. Other prerelease
-tags remain discoverable. Matching `@swift-MAJOR[.MINOR[.PATCH]]` tags take
-precedence over ordinary tags, using the Swift version in the processing Docker
-image. Nonmatching toolchain tags are ignored. GitHub prerelease exclusions apply
-within the selected tag set. Published GitHub releases provide names, notes, links
+tags remain discoverable. Toolchain-specific tags such as `1.2.0@swift-6` are
+ignored, following Swift Package Index's
+[tag filtering](https://github.com/SwiftPackageIndex/SwiftPackageIndex-Server/blob/e087146b9b1139e842b58dcde595c6e9b470d83b/Sources/App/Core/Git.swift).
+The registry's latest version is independent of the installed compiler;
+processing uses only the
+`swift:latest` Docker image. Published GitHub releases provide names, notes, links
 and dates for the selected tag. Draft release details are never published.
 Tags without a published release use the tagged commit's date. If no eligible
 version remains, the registry uses the default branch. This discovers a package's

@@ -127,11 +127,10 @@ test.each([
 })
 
 test.each([
-  ['v1.2', '1.2.0', undefined],
-  ['v1.2.3-beta.1+build.7', '1.2.3-beta.1+build.7', undefined],
-  ['v1.2@swift-6', '1.2.0', '1.2.0']
-])('collections normalize SwiftPM tag %s as version %s', async (tag, version, storedVersion) => {
-  await Package.update({ latest_release: { tag_name: tag, version: storedVersion, body: '', created_at: '2025-01-01T00:00:00Z' } }, {
+  ['v1.2', '1.2.0'],
+  ['v1.2.3-beta.1+build.7', '1.2.3-beta.1+build.7']
+])('collections normalize SwiftPM tag %s as version %s', async (tag, version) => {
+  await Package.update({ latest_release: { tag_name: tag, body: '', created_at: '2025-01-01T00:00:00Z' } }, {
     where: { github_id: 42 }
   })
   const response = await request('/docs/collection.json')
