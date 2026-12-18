@@ -89,5 +89,5 @@ test('installation ingestion uses the locked Probot context and GitHub content A
   expect(context.octokit.rest.repos.getContent).toHaveBeenCalledWith({
     owner: 'sample', repo: 'library', ref: 'main', path: 'Package.swift'
   })
-  expect(enqueue).toHaveBeenCalledWith(context, pkg)
+  expect(enqueue).toHaveBeenCalledWith(context, pkg, { rerunIfRunning: true })
 })

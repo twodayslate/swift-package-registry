@@ -22,9 +22,9 @@ const db = require('../models')
 const registerApp = require('..')
 
 function deferred () {
-  let resolve
-  const promise = new Promise(_resolve => { resolve = _resolve })
-  return { promise, resolve }
+  let complete
+  const promise = new Promise(resolve => { complete = resolve })
+  return { promise, resolve: complete }
 }
 
 test.each(['release', 'public', 'repository.created', 'installation', 'installation_repositories'])(
@@ -46,7 +46,8 @@ test.each(['release', 'public', 'repository.created', 'installation', 'installat
     db.Package.findByPk.mockImplementation(async id => packages[id - 1])
     db.Package.update.mockResolvedValue([1])
 
-    const app = { log: { info: jest.fn() }, on: jest.fn() }
+    const log = Object.assign(jest.fn(), { info: jest.fn() })
+    const app = { log, on: jest.fn() }
     await registerApp(app)
     const router = { db, get: jest.fn(), post: jest.fn() }
     require('../lib/add')(router)

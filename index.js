@@ -221,7 +221,7 @@ module.exports = async (app, options = {}) => {
       _package.is_installed = true
       await _package.save({ fields: ['is_installed'] })
 
-      enqueue(context, _package)
+      enqueue(context, _package, { rerunIfRunning: true })
     }
   }
 

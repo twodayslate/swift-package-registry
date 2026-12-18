@@ -9,6 +9,8 @@ jest.mock('dockerode', () => jest.fn(() => ({
 })))
 jest.mock('@octokit/rest', () => ({ Octokit: jest.fn() }))
 jest.mock('../lib/docker', () => ({ asyncRunCommand: jest.fn() }))
+jest.mock('../lib/initialize-database', () => jest.fn().mockResolvedValue({ backupTable: null }))
+jest.mock('../models', () => ({ sequelize: { authenticate: jest.fn() } }))
 
 const Sequelize = require('sequelize')
 const Docker = require('dockerode')
@@ -17,7 +19,9 @@ const { asyncRunCommand } = require('../lib/docker')
 const { parsePackageRequest } = require('../lib/process')
 const { savePublicMetadata } = require('../lib/package-visibility')
 const { isProcessed } = require('../lib/repository-cache')
-const { whenIdle } = require('../lib/add-queue')
+process.env.PROCESS_QUEUE_SIZE = '1'
+const { enqueue, isQueued, whenIdle } = require('../lib/add-queue')
+const registerApp = require('..')
 const docker = Docker.mock.results[0].value
 
 const sequelize = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr', {
@@ -25,6 +29,7 @@ const sequelize = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://loc
   define: { tableName: 'processing_cache_test_' + process.pid + '_' + Date.now() }
 })
 const Package = require('../models/package')(sequelize, Sequelize.DataTypes)
+require('../models').Package = Package
 const info = {
   id: 42,
   full_name: 'owner/repo',
@@ -219,4 +224,79 @@ test('a missing README (404) still permits successful processing', async () => {
   expect(pkg.readme).toBeNull()
   expect(pkg.error).toBeNull()
   expect(isProcessed(pkg)).toBe(true)
+})
+
+test.each([false, true])('new releases during parsing refresh the stored release and manifest (first run fails: %s)', async fails => {
+  const pkg = await Package.create({ github_id: info.id, info })
+  let tag = '1.0.0'
+  const release = () => ({ tag_name: tag, draft: false, prerelease: false })
+  const metadata = () => ({ ...info, description: tag })
+  get.mockImplementation(async () => ({ data: metadata(), headers: { etag: '"' + tag + '"' } }))
+  Octokit.mockImplementation(() => ({
+    repos: {
+      get,
+      listReleases: async () => ({ data: [release()] }),
+      getAllTopics: async () => ({ data: { names: ['swift'] } })
+    },
+    request: readmeRequest
+  }))
+  const log = Object.assign(jest.fn(), { info: jest.fn() })
+  const app = { log, on: jest.fn() }
+  await registerApp(app)
+  const webhook = app.on.mock.calls.find(([events]) => Array.isArray(events) && events.includes('release'))[1]
+  const publish = () => webhook({
+    payload: { repository: metadata() },
+    octokit: {
+      rest: {
+        repos: {
+          getLatestRelease: async () => ({ data: release() }),
+          getContent: async () => ({ data: {} }),
+          get: async () => ({ data: metadata() })
+        }
+      }
+    }
+  })
+  let start
+  const started = new Promise(resolve => { start = resolve })
+  let finish
+  const blocked = new Promise(resolve => { finish = resolve })
+  const refs = []
+  asyncRunCommand.mockImplementation(async (container, cmd) => {
+    if (cmd[0] === 'git') {
+      container.ref = cmd[cmd.indexOf('--branch') + 1]
+      refs.push(container.ref)
+      if (refs.length === 1) {
+        start()
+        await blocked
+        if (fails) throw new Error('Unable to clone the old release')
+      }
+    }
+    return {
+      stdout: cmd.includes('tools-version') ? '6.0' : JSON.stringify({ name: container.ref, dependencies: [] }),
+      stderr: '',
+      data: { ExitCode: 0 }
+    }
+  })
+  try {
+    enqueue({}, pkg)
+    await started
+    tag = '2.0.0'
+    await publish()
+    await publish()
+    tag = '3.0.0'
+    await publish()
+    expect(isQueued(pkg)).toBe(true)
+    expect(refs).toEqual(['1.0.0'])
+  } finally {
+    finish()
+    await whenIdle()
+  }
+  await pkg.reload()
+  expect(refs).toEqual(['1.0.0', '3.0.0'])
+  expect(pkg.latest_release.tag_name).toBe('3.0.0')
+  expect(pkg.dump.name).toBe('3.0.0')
+  expect(pkg.repository_etag).toBe('"3.0.0"')
+  expect(pkg.processed_etag).toBe('"3.0.0"')
+  expect(isProcessed(pkg)).toBe(true)
+  expect(isQueued(pkg)).toBe(false)
 })
