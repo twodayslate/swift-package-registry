@@ -118,7 +118,7 @@ test.each([true, false])('GET /:owner/:repo stores and renders a public reposito
   expect(parsePackageRequest).not.toHaveBeenCalled()
   expect(Package.update).toHaveBeenCalledTimes(created ? 0 : 1)
   expect(storedPackage.info).toBe(repository)
-  expect(res.render).toHaveBeenCalledWith('package', { repository, package: storedPackage, title: 'repo' })
+  expect(res.render).toHaveBeenCalledWith('package', { repository, package: storedPackage, title: 'repo', version: undefined })
   expect(req.flash).not.toHaveBeenCalled()
 })
 

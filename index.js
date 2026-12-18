@@ -11,6 +11,7 @@ const initializeDatabase = require('./lib/initialize-database')
 const path = require('path')
 const apicache = require('apicache')
 const jsonCache = require('./lib/json-cache')
+const latestRelease = require('./lib/latest-release')
 
 /**
  * This is the main entrypoint to your Probot app
@@ -184,19 +185,8 @@ module.exports = async (app, options = {}) => {
     const owner = repo.full_name.split('/')[0]
     const name = repo.full_name.split('/')[1]
 
-    var latestRelease
-    try {
-      var { data: lr } = await context.octokit.rest.repos.getLatestRelease({
-        owner,
-        repo: name
-      })
-      latestRelease = lr
-    } catch (err) {}
-
-    var ref = repo.default_branch
-    if (latestRelease) {
-      ref = latestRelease.tag_name
-    }
+    const release = await latestRelease(context.octokit, repo)
+    const ref = release ? release.tag_name : repo.default_branch
 
     var pkg
     try {
@@ -238,12 +228,22 @@ module.exports = async (app, options = {}) => {
     }
   }
 
+  async function addRepos (context, repositories) {
+    for (const repo of repositories) {
+      try {
+        await addRepo(context, repo)
+      } catch (err) {
+        app.log.error({ err, repository: repo.full_name }, 'Failed to import repository')
+      }
+    }
+  }
+
   app.on('installation', async (context) => {
     const payload = context.payload
     app.log.info('An installation was ', payload.action)
 
     if (payload.action === 'created') {
-      for (const repo of payload.repositories) await addRepo(context, repo)
+      await addRepos(context, payload.repositories)
     } else if (payload.action === 'deleted') {
       payload.repositories.forEach(async function (repo) {
         removeIsInstall(repo)
@@ -257,7 +257,7 @@ module.exports = async (app, options = {}) => {
       return
     }
     if (payload.repositories_added) {
-      for (const repo of payload.repositories_added) await addRepo(context, repo)
+      await addRepos(context, payload.repositories_added)
     }
     if (payload.repositories_removed) {
       payload.repositories_removed.forEach(function (repo) {

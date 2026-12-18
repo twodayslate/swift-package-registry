@@ -73,9 +73,9 @@ beforeEach(async () => {
   Octokit.mockImplementation(() => ({
     repos: {
       get,
-      listReleases: async () => ({ data: [] }),
       getAllTopics: async () => ({ data: { names: ['swift'] } })
     },
+    paginate: async () => [],
     request: readmeRequest
   }))
   asyncRunCommand.mockImplementation(async (container, cmd) => ({
@@ -265,6 +265,77 @@ test('a missing README (404) still permits successful processing', async () => {
   expect(isProcessed(pkg)).toBe(true)
 })
 
+test.each([
+  [[], ['v1.9.0', 'v1.10.0'], 'v1.10.0'],
+  [[{ tag_name: '1.0.0' }], ['v1.10.0'], 'v1.10.0'],
+  [[{ tag_name: '1.9.0' }, { tag_name: 'v2.0.0', body: 'Release notes' }], ['1.10.0', 'v2.0.0'], 'v2.0.0'],
+  [[{ tag_name: '1.1.0', prerelease: true, body: 'Preview notes' }, { tag_name: '1.0.0', body: 'Release notes' }], ['1.0.0', '1.1.0'], '1.0.0'],
+  [[], ['1.0.0', 'v1.2'], 'v1.2'],
+  [[], ['1.0.0', '9.0.0@swift-6'], '1.0.0'],
+  [[], ['1.0.0', '1.2.0-beta.1'], '1.2.0-beta.1']
+])('parses the greatest version and reads its README: %j, %j', async (releases, tags, expected) => {
+  const pkg = await Package.create({ github_id: 42, info })
+  const date = '2025-01-02T03:04:05Z'
+  const render = jest.fn().mockResolvedValue({ data: '<p>Release notes</p>' })
+  readmeRequest.mockImplementation(async route => route.endsWith('/readme')
+    ? { data: '<p>Readme</p>' }
+    : { data: { commit: { committer: { date } } } })
+  Octokit.mockImplementation(() => ({
+    repos: { get, getAllTopics: async () => ({ data: { names: ['swift'] } }) },
+    paginate: async route => route.endsWith('/releases')
+      ? releases
+      : tags.map(name => ({ name, commit: { sha: 'abc123' } })),
+    request: readmeRequest,
+    markdown: { render }
+  }))
+  await parsePackageRequest({}, pkg)
+  await pkg.reload()
+  expect(pkg.latest_release.tag_name).toBe(expected)
+  expect(docker.pull).toHaveBeenCalledTimes(1)
+  expect(docker.pull).toHaveBeenCalledWith('swift:latest', { platform: 'linux/amd64' })
+  expect(docker.createContainer).toHaveBeenCalledWith(expect.objectContaining({ Image: 'swift:latest' }))
+  expect(readmeRequest).toHaveBeenCalledWith('GET /repos/:owner/:repo/readme', expect.objectContaining({ ref: expected }))
+  expect(asyncRunCommand).toHaveBeenCalledWith(expect.anything(), [
+    'git', 'clone', 'https://github.com/owner/repo.git', '--recurse-submodules', '--branch', expected, '--single-branch', 'package'
+  ], '/usr/src/')
+  if (releases.some(release => release.tag_name === expected && release.body)) {
+    expect(render).toHaveBeenCalledWith({ text: 'Release notes', mode: 'gfm', context: info.full_name })
+    expect(pkg.latest_release.body).toBe('<p>Release notes</p>')
+  } else {
+    expect(render).not.toHaveBeenCalled()
+    expect(pkg.latest_release).toMatchObject({ body: '', created_at: date, published_at: date })
+  }
+  expect(isProcessed(pkg)).toBe(true)
+})
+
+test('falling back to the default branch clears stale release metadata', async () => {
+  const pkg = await Package.create({ github_id: 42, info, latest_release: { tag_name: '1.0.0' } })
+  await parsePackageRequest({}, pkg)
+  await pkg.reload()
+  expect(pkg.latest_release).toBeNull()
+  expect(readmeRequest).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ ref: 'main' }))
+  expect(asyncRunCommand).toHaveBeenCalledWith(expect.anything(), expect.arrayContaining(['--branch', 'main']), '/usr/src/')
+  expect(isProcessed(pkg)).toBe(true)
+})
+
+test('a tag API failure leaves processing retryable without parsing the default branch', async () => {
+  const pkg = await Package.create({ github_id: 42, info, processed_etag: '"older"' })
+  Octokit.mockImplementation(() => ({
+    repos: { get },
+    paginate: async route => {
+      if (route.endsWith('/tags')) throw new Error('Tags unavailable')
+      return []
+    }
+  }))
+  await expect(parsePackageRequest({}, pkg)).rejects.toThrow('Tags unavailable')
+  await pkg.reload()
+  expect(pkg.processing).toBe(false)
+  expect(pkg.error).toBe('Tags unavailable')
+  expect(pkg.processed_etag).toBe('"older"')
+  expect(isProcessed(pkg)).toBe(false)
+  expect(asyncRunCommand).not.toHaveBeenCalled()
+})
+
 test.each([false, true])('new releases during parsing refresh the stored release and manifest (first run fails: %s)', async fails => {
   const pkg = await Package.create({ github_id: info.id, info })
   let tag = '1.0.0'
@@ -274,9 +345,9 @@ test.each([false, true])('new releases during parsing refresh the stored release
   Octokit.mockImplementation(() => ({
     repos: {
       get,
-      listReleases: async () => ({ data: [release()] }),
       getAllTopics: async () => ({ data: { names: ['swift'] } })
     },
+    paginate: async route => route.endsWith('/releases') ? [release()] : [{ name: tag }],
     request: readmeRequest
   }))
   const log = Object.assign(jest.fn(), { info: jest.fn() })
@@ -286,9 +357,9 @@ test.each([false, true])('new releases during parsing refresh the stored release
   const publish = () => webhook({
     payload: { repository: metadata() },
     octokit: {
+      paginate: async route => route.endsWith('/releases') ? [release()] : [{ name: tag }],
       rest: {
         repos: {
-          getLatestRelease: async () => ({ data: release() }),
           getContent: async () => ({ data: {} }),
           get: async () => ({ data: metadata() })
         }

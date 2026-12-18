@@ -127,6 +127,20 @@ test.each([
 })
 
 test.each([
+  ['v1.2', '1.2.0'],
+  ['v1.2.3-beta.1+build.7', '1.2.3-beta.1+build.7']
+])('collections normalize SwiftPM tag %s as version %s', async (tag, version) => {
+  await Package.update({ latest_release: { tag_name: tag, body: '', created_at: '2025-01-01T00:00:00Z' } }, {
+    where: { github_id: 42 }
+  })
+  const response = await request('/docs/collection.json')
+  expect(response.status).toBe(200)
+  const collection = await response.json()
+  const pkg = collection.packages.find(pkg => pkg.url === 'https://github.com/docs/markdown.git')
+  expect(pkg.versions[0].version).toBe(version)
+})
+
+test.each([
   ['markdown', ['docs/beta', 'docs/renderer', 'docs/markdown']],
   ['"Markdown parser" -beta', ['docs/renderer', 'docs/markdown']],
   ['markdown stars:>200 -beta after:2024-01-01 topic:swiftui', ['docs/renderer']],
