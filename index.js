@@ -147,7 +147,7 @@ module.exports = async (app, options = {}) => {
       res.redirect('/')
       return
     }
-    res.json(res.json(apicache.getIndex()))
+    res.json(apicache.getIndex())
   })
 
   require('./lib/userAllPackage')(expressApp)

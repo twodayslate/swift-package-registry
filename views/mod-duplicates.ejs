@@ -16,7 +16,7 @@
 			</ul>
 			<div class="table-responsive">
 				<table class="table table-striped table-hover">
-					<thead class="thead-dark">
+					<thead class="table-dark">
 						<tr>
 							<th scope="col">ID</th>
 							<th scope="col">Repository</th>
@@ -37,7 +37,7 @@
 								<% } else { %>
 									<%= package.full_name || 'Unknown repository' %>
 								<% } %>
-								<% if (package.private) { %><span class="badge badge-secondary">Private</span><% } %>
+								<% if (package.private) { %><span class="badge text-bg-secondary">Private</span><% } %>
 							</td>
 							<td><%= package.github_id || 'Unknown' %></td>
 							<td><%= package.processing ? 'Processing' : (package.error ? 'Failed' : (package.processing === false ? 'Processed' : 'Unknown')) %></td>

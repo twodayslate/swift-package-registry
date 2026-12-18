@@ -166,6 +166,13 @@ The tests cover signed webhooks, website routes and assets, OAuth, package
 processing and JSON APIs. Jest uses Node's VM modules to test ESM dependencies.
 `npm audit` checks both production and development dependencies.
 
+`test/routes.test.js` checks every registered Express method/path through the
+standalone and Passenger listeners, including HTML and JSON responses, OAuth,
+authorized moderator actions, access restrictions, and HEAD requests. Database
+and GitHub responses use fixtures; the server, logger, middleware and templates
+are real. Its route inventory assertion requires a successful HTTP example
+whenever a route is added. Keep the route examples in that file up to date.
+
 For local Swift Package Collection testing, put an HTTPS reverse proxy in front
 of the server.
 
