@@ -59,17 +59,18 @@ function request (term, ids) {
   return { req, res }
 }
 
-test('advanced search includes errors and keeps the processing list visible', async () => {
+test('advanced search in All includes errors without a separate processing list', async () => {
   const { req, res } = request('error:"docker_100%" processing:false')
   await get(req, res)
   const data = res.render.mock.calls[0][1]
-  expect(data.processing_packages).toHaveLength(2)
-  expect(data.all_packages).toHaveLength(4)
-  expect(data.all_packages.filter(data.canRetry)).toHaveLength(2)
+  expect(data.packages).toHaveLength(4)
+  expect(data.packages.filter(data.canRetry)).toHaveLength(2)
   const html = await ejs.renderFile('views/mod.ejs', data)
   expect(html).toContain('Process Selected')
   expect(html).toContain('Select All')
-  expect(html).toContain('a/other')
+  expect(html).toContain('href="/mod/duplicates?term=' + encodeURIComponent('error:"docker_100%" processing:false') + '"')
+  expect(html).not.toContain('a/other')
+  expect(html).not.toContain('Processing Swift Packages')
   expect(html).not.toContain('a/wildcard')
 })
 
@@ -86,19 +87,62 @@ test('only selected, eligible search matches are queued once', async () => {
 test('without a query moderators can select from all packages', async () => {
   const { req, res } = request('', '1,2,4')
   await get(req, res)
-  expect(res.render.mock.calls[0][1].all_packages).toHaveLength(8)
+  expect(res.render.mock.calls[0][1].packages).toHaveLength(8)
   await post(req, res)
   await whenIdle()
   expect(req.flash).toHaveBeenCalledWith('mod', 'Queued 3 packages for processing.')
   expect(res.redirect).toHaveBeenCalledWith('/mod')
 })
 
+const processing = router.get.mock.calls.find(([path]) => path === '/mod/processing')[1]
+
+test('Processing searches only processing records and retains the search in every tab link', async () => {
+  const term = 'error:"docker_100%"'
+  const { req, res } = request(term)
+  await processing(req, res)
+  const data = res.render.mock.calls[0][1]
+  expect(data.packages.map(pkg => pkg.id)).toEqual([5])
+  expect(data.tab).toBe('processing')
+  const html = await ejs.renderFile('views/mod.ejs', data)
+  for (const path of ['/mod', '/mod/processing', '/mod/duplicates']) {
+    expect(html).toContain('href="' + path + '?term=' + encodeURIComponent(term) + '"')
+  }
+  expect(html).toContain('aria-current="page">Processing</a>')
+  expect(html).toContain('form action="/mod/processing" method="GET"')
+  expect(html).toContain('href="/mod/processing">Clear</a>')
+  expect(html).toContain('name="tab" value="processing"')
+  expect(html).not.toContain('a/other')
+})
+
+test('Processing cannot include completed records through an explicit or OR search filter', async () => {
+  for (const [term, expected] of [['processing:false', []], ['processing:false OR error:different', [6]]]) {
+    const { req, res } = request(term)
+    await processing(req, res)
+    expect(res.render.mock.calls[0][1].packages.map(pkg => pkg.id)).toEqual(expected)
+  }
+})
+
+test('Processing requires moderator access and reports invalid searches with the tab intact', async () => {
+  const { req, res } = request('processing:typo')
+  await processing(req, res)
+  expect(res.status).toHaveBeenCalledWith(400)
+  const html = await ejs.renderFile('views/mod.ejs', res.render.mock.calls[0][1])
+  expect(html).toContain('role="alert"')
+  expect(html).toContain('aria-current="page">Processing</a>')
+  expect(html).not.toContain('id="bulk-actions"')
+  req.user.isMod = false
+  res.render.mockClear()
+  await processing(req, res)
+  expect(res.redirect).toHaveBeenCalledWith('/')
+  expect(res.render).not.toHaveBeenCalled()
+})
+
 test('no selection controls for empty search results', async () => {
   const { req, res } = request('no matches')
   await get(req, res)
   const data = res.render.mock.calls[0][1]
-  expect(data.all_packages).toHaveLength(0)
-  expect(await ejs.renderFile('views/mod.ejs', data)).not.toContain('/mod/process')
+  expect(data.packages).toHaveLength(0)
+  expect(await ejs.renderFile('views/mod.ejs', data)).not.toContain('id="bulk-actions"')
 })
 
 test.each([undefined, '', '1,', '1,-2', '2147483648', { id: 1 }])('rejects invalid selection %j', async ids => {
@@ -121,6 +165,36 @@ test('bulk processing requires a moderator and a valid session token', async () 
 })
 
 const deleteSelected = router.post.mock.calls.find(([path]) => path === '/mod/delete')[1]
+
+test('bulk actions honor the Processing tab, search, and return location', async () => {
+  parsePackageRequest.mockClear()
+  const term = 'error:"docker_100%"'
+  const { req, res } = request(term, '1,5,6')
+  req.user.isAdmin = true
+  req.body.tab = 'processing'
+  await post(req, res)
+  await whenIdle()
+  expect(parsePackageRequest).not.toHaveBeenCalled()
+  expect(req.flash).toHaveBeenCalledWith('mod', 'Queued 0 packages for processing.')
+  await deleteSelected(req, res)
+  expect(req.flash).toHaveBeenCalledWith('mod', 'Deleted 1 package.')
+  expect(res.redirect.mock.calls).toEqual([
+    ['/mod/processing?term=' + encodeURIComponent(term)],
+    ['/mod/processing?term=' + encodeURIComponent(term)]
+  ])
+  expect((await Package.findAll({ order: [['id', 'ASC']] })).map(pkg => pkg.id)).toEqual([1, 2, 3, 4, 6, 7, 8])
+})
+
+test.each(['duplicates', 'unknown', ['processing']])('bulk actions reject unsupported tab %j', async tab => {
+  const { req, res } = request('', '1')
+  req.user.isAdmin = true
+  req.body.tab = tab
+  await post(req, res)
+  await deleteSelected(req, res)
+  expect(res.sendStatus.mock.calls).toEqual([[400], [400]])
+  expect(await Package.count()).toBe(8)
+  expect(req.flash).not.toHaveBeenCalled()
+})
 
 test('only admins see and can submit bulk deletion', async () => {
   const { req, res } = request('', '1')
@@ -166,7 +240,7 @@ test('negated text keeps missing descriptions and excludes actual matches', asyn
   })))
   const { req, res } = request('networking topic:swiftui -beta')
   await get(req, res)
-  const matches = res.render.mock.calls[0][1].all_packages
+  const matches = res.render.mock.calls[0][1].packages
   expect(matches.map(pkg => pkg.id).sort()).toEqual(rows.slice(0, 2).map(pkg => pkg.id).sort())
   req.user.isAdmin = true
   req.body.ids = rows.map(pkg => pkg.id).join(',')
@@ -181,8 +255,8 @@ test('skipped records are visible to moderators only and cannot be retried in bu
   const { req, res } = request(term)
   await get(req, res)
   const data = res.render.mock.calls[0][1]
-  expect(data.all_packages.map(row => row.id)).toEqual([pkg.id])
-  expect(data.canRetry(data.all_packages[0])).toBe(false)
+  expect(data.packages.map(row => row.id)).toEqual([pkg.id])
+  expect(data.canRetry(data.packages[0])).toBe(false)
   expect(await Package.count({ where: searchWhere(router.db, term) })).toBe(0)
 })
 
@@ -238,8 +312,8 @@ test('private records retain diagnostics and stay visible only to moderators', a
   const { req, res } = request('private:true')
   await get(req, res)
   const data = res.render.mock.calls[0][1]
-  expect(data.all_packages.map(row => row.id).sort((a, b) => a - b)).toEqual([8, pkg.id, legacy.id])
-  expect(data.all_packages.filter(data.canRetry)).toHaveLength(0)
+  expect(data.packages.map(row => row.id).sort((a, b) => a - b)).toEqual([8, pkg.id, legacy.id])
+  expect(data.packages.filter(data.canRetry)).toHaveLength(0)
   const html = await ejs.renderFile('views/mod.ejs', data)
   expect(html).toContain('sample/formerly-public')
   expect(html).toContain('>Private</span>')
@@ -280,7 +354,7 @@ test.each(['-error:timeout', '-topic:swiftui', '-stars:>500', '-after:2024-01-01
   ])
   const { req, res } = request('sample/ ' + term)
   await get(req, res)
-  expect(res.render.mock.calls[0][1].all_packages.map(pkg => pkg.info.full_name)).toEqual(['sample/missing'])
+  expect(res.render.mock.calls[0][1].packages.map(pkg => pkg.info.full_name)).toEqual(['sample/missing'])
 })
 
 test.each([
@@ -323,7 +397,7 @@ test.each([
   const { req, res } = request('validation/ ' + filter, rows.map(row => row.id).join(','))
   req.user.isAdmin = true
   await get(req, res)
-  expect(res.render.mock.calls[0][1].all_packages.map(row => row.info.full_name)).toEqual(['validation/' + expected])
+  expect(res.render.mock.calls[0][1].packages.map(row => row.info.full_name)).toEqual(['validation/' + expected])
   await deleteSelected(req, res)
   expect(req.flash).toHaveBeenCalledWith('mod', 'Deleted 1 package.')
   const remaining = await Package.findAll({ where: { id: rows.map(row => row.id) } })
@@ -337,13 +411,13 @@ test.each([
   const { req, res } = request(term)
   await get(req, res)
   expect(res.status).not.toHaveBeenCalled()
-  expect(res.render.mock.calls[0][1].all_packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7])
+  expect(res.render.mock.calls[0][1].packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7])
 })
 
 test('negating a grouped privacy filter keeps only public matches', async () => {
   const { req, res } = request('-(private:true OR processing:true)')
   await get(req, res)
-  expect(res.render.mock.calls[0][1].all_packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 7])
+  expect(res.render.mock.calls[0][1].packages.map(row => row.id).sort()).toEqual([1, 2, 3, 4, 7])
 })
 
 const allIds = [1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -366,7 +440,7 @@ test.each([
   const { req, res } = request(term, allIds.join(','))
   req.user.isAdmin = true
   await get(req, res)
-  const matches = res.render.mock.calls[0][1].all_packages
+  const matches = res.render.mock.calls[0][1].packages
   expect(matches.map(row => row.id).sort((a, b) => a - b)).toEqual(expectedIds)
 
   await post(req, res)

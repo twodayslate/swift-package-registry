@@ -1,6 +1,7 @@
 jest.mock('../lib/initialize-database', () => jest.fn().mockResolvedValue({ backupTable: null }))
+jest.mock('../lib/duplicate-packages', () => jest.fn().mockResolvedValue([]))
 jest.mock('../models', () => ({
-  sequelize: { authenticate: jest.fn() },
+  sequelize: { authenticate: jest.fn(), col: require('sequelize').col },
   Sequelize: require('sequelize'),
   Package: {
     count: jest.fn(),
@@ -54,4 +55,13 @@ test.each([['/mod/process', 'findAll'], ['/mod/delete', 'destroy']])('%s accepts
 test('other forms retain the default body size limit', async () => {
   const response = await submit('/add')
   expect(response.status).toBe(413)
+})
+
+test.each(['/mod', '/mod/processing', '/mod/duplicates'])('%s renders moderation tabs before the GitHub package route', async path => {
+  const response = await global.fetch('http://127.0.0.1:' + server.address().port + path)
+  expect(response.status).toBe(200)
+  const html = await response.text()
+  expect(html).toContain('aria-label="Package moderation"')
+  expect(html).toContain('href="' + path + '" aria-current="page"')
+  expect(html).toContain('form action="' + path + '" method="GET"')
 })
