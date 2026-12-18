@@ -1,6 +1,7 @@
 jest.mock('dockerode', () => jest.fn(() => ({
   ping: jest.fn().mockResolvedValue(),
   pull: jest.fn().mockResolvedValue(),
+  modem: { followProgress: jest.fn((stream, callback) => callback()) },
   createContainer: jest.fn().mockResolvedValue({
     start: async () => {},
     stop: callback => callback(),
@@ -65,6 +66,7 @@ async function submitPackage () {
 beforeAll(async () => { await Package.sync() })
 beforeEach(async () => {
   jest.clearAllMocks()
+  docker.modem.followProgress.mockImplementation((stream, callback) => callback())
   await Package.truncate()
   get = jest.fn().mockResolvedValue({ data: info, headers: { etag } })
   readmeRequest = jest.fn().mockResolvedValue({ data: '<p>Readme</p>' })
@@ -115,6 +117,43 @@ test('Docker setup failures leave the version eligible for retry', async () => {
   expect(pkg.repository_etag).toBe(etag)
   expect(pkg.processed_etag).toBe('"older"')
   expect(pkg.error).toBe('Docker unavailable')
+  expect(isProcessed(pkg)).toBe(false)
+})
+
+test('container creation waits for the image download to finish', async () => {
+  const pkg = await Package.create({ github_id: 42, info })
+  let finishPull
+  let started
+  const pulling = new Promise(resolve => { started = resolve })
+  docker.modem.followProgress.mockImplementationOnce((stream, callback) => {
+    finishPull = callback
+    started()
+  })
+  const parsing = parsePackageRequest({}, pkg)
+  try {
+    await Promise.race([pulling, parsing])
+    expect(docker.pull).toHaveBeenCalledWith('swift:latest', { platform: 'linux/amd64' })
+    expect(docker.createContainer).not.toHaveBeenCalled()
+    expect(asyncRunCommand).not.toHaveBeenCalled()
+  } finally {
+    if (finishPull) finishPull()
+    await parsing
+  }
+  expect(docker.createContainer).toHaveBeenCalledTimes(1)
+  expect(docker.createContainer).toHaveBeenCalledWith(expect.objectContaining({ platform: 'linux/amd64' }))
+  expect(isProcessed(await pkg.reload())).toBe(true)
+})
+
+test('image download failures skip container creation and remain retryable', async () => {
+  const pkg = await Package.create({ github_id: 42, info, processed_etag: '"older"' })
+  docker.modem.followProgress.mockImplementationOnce((stream, callback) => callback(new Error('Image download failed')))
+  await parsePackageRequest({}, pkg)
+  expect(docker.createContainer).not.toHaveBeenCalled()
+  expect(asyncRunCommand).not.toHaveBeenCalled()
+  await pkg.reload()
+  expect(pkg.processing).toBe(false)
+  expect(pkg.error).toBe('Image download failed')
+  expect(pkg.processed_etag).toBe('"older"')
   expect(isProcessed(pkg)).toBe(false)
 })
 

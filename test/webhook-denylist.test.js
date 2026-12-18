@@ -13,7 +13,7 @@ const { enqueue } = require('../lib/add-queue')
 beforeEach(() => jest.clearAllMocks())
 
 async function setup () {
-  const app = { log: jest.fn(), on: jest.fn() }
+  const app = { log: { info: jest.fn() }, on: jest.fn() }
   await registerApp(app)
   const handler = app.on.mock.calls.find(([events]) => Array.isArray(events) && events.includes('release'))[1]
   const octokit = new ProbotOctokit({ auth: 'test' })

@@ -12,12 +12,10 @@
 	<label for="term">Advanced search</label>
 	<div class="input-group">
 		<input class="form-control" type="search" id="term" name="term" value="<%= term %>" placeholder="Search packages, e.g. error:ECONNREFUSED processing:false">
-		<div class="input-group-append">
-			<button class="btn btn-primary" type="submit">Search</button>
-			<% if (term) { %>
-				<a class="btn btn-outline-secondary" href="<%= tabPath %>">Clear</a>
-			<% } %>
-		</div>
+		<button class="btn btn-primary" type="submit">Search</button>
+		<% if (term) { %>
+			<a class="btn btn-outline-secondary" href="<%= tabPath %>">Clear</a>
+		<% } %>
 	</div>
 	<details class="mt-2 small text-muted">
 		<summary>Advanced search examples</summary>

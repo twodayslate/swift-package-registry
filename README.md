@@ -116,15 +116,36 @@ page does not change any records.
 #### Install dependencies
 
 Use the Node version in `.nvmrc` and the dependencies in `package-lock.json`.
-Keep install scripts enabled so `patch-package` applies the committed Probot
-and search parser fixes.
+Node 24.24.0 or newer is required. Keep install scripts enabled so
+`patch-package` applies the committed search parser fix; installation fails if
+that patch no longer applies.
+
+The website and GitHub webhook bot share one HTTP listener. `npm start`
+uses the programmatic runner in `app.js`, which does not install Probot's default
+homepage redirect. The old Probot patch is therefore no longer necessary. Use
+`npm start` rather than `probot run ./index.js`, which would claim `/` for Probot.
+The listener defaults to `0.0.0.0` for containers and reverse proxies; set `HOST`
+to override it. GitHub webhook deliveries default to `POST /`, preserving existing
+GitHub App settings while the website serves `GET /`. Set `WEBHOOK_PATH` to use a
+custom webhook path. Browser libraries are installed from npm and served under `/vendor/`.
+
+For Plesk/Passenger, keep `app.js` as the Application Startup File. It starts when
+Passenger loads it and lets Passenger manage its Unix socket, using Probot's
+public application and webhook APIs. Supply the GitHub App credentials through
+Plesk or `.env`; runtime environment values take precedence over `.env` values.
+Configure GitHub to deliver webhooks directly to the application URL under
+Passenger. `WEBHOOK_PROXY_URL` is supported by the standalone runner for development.
+
+The security overrides in `package.json` update Sequelize's UUID implementation,
+Jest's glob and minimatch dependencies, and the linter cache's rimraf dependency.
+Remove them when upstream dependencies include the fixes.
 
 ```sh
 nvm use
 npm ci
 ```
 
-Setup <samp>.env</samp>. You can use <samp>.env.exmaple</samp> as a base.
+Setup <samp>.env</samp>. You can use <samp>.env.example</samp> as a base.
 
 #### Run the bot
 ```
@@ -134,10 +155,26 @@ npm start
 *GitHub Action*
 
 ```sh
-ncc build -o action action.js 
+npm run build:action
 ```
 
-For locally testing Swift Package Collections you will need to be using TLS/SSL. This can be achieved with the `https-localhost` npm package and manually modifying probot to use that over it's regular express web server.
+Commit the generated `action/` files after rebuilding. CI checks that the bundle
+matches the source and lockfile. The Action runs on Node 24.
+
+Run `npm test` with PostgreSQL available (set `POSTGRESQL_SERVER` if needed).
+The tests cover signed webhooks, website routes and assets, OAuth, package
+processing and JSON APIs. Jest uses Node's VM modules to test ESM dependencies.
+`npm audit` checks both production and development dependencies.
+
+`test/routes.test.js` checks every registered Express method/path through the
+standalone and Passenger listeners, including HTML and JSON responses, OAuth,
+authorized moderator actions, access restrictions, and HEAD requests. Database
+and GitHub responses use fixtures; the server, logger, middleware and templates
+are real. Its route inventory assertion requires a successful HTTP example
+whenever a route is added. Keep the route examples in that file up to date.
+
+For local Swift Package Collection testing, put an HTTPS reverse proxy in front
+of the server.
 
 ### Contributing
 

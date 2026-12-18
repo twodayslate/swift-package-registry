@@ -17,29 +17,26 @@ const jsonCache = require('./lib/json-cache')
  * @param {import('probot').Application} app
  */
 module.exports = async (app, options = {}) => {
-  // Create a router even if getRouter isn't provided (for tests)
-  const router = options.getRouter ? options.getRouter('/') : express.Router()
-
   // Your code here
-  app.log('Yay, the app was loaded!')
+  app.log.info('Yay, the app was loaded!')
 
   const db = require('./models')
   try {
     await db.sequelize.authenticate()
-    app.log('Connection has been established successfully.')
+    app.log.info('Connection has been established successfully.')
   } catch (error) {
-    app.log('Unable to connect to the database:', error)
+    app.log.info('Unable to connect to the database:', error)
     console.log(error)
   }
-  app.log('authenticated')
+  app.log.info('authenticated')
   const initialization = await initializeDatabase(db)
   if (initialization.backupTable) {
-    app.log(`Archived ${initialization.removeCount} duplicate packages in ${initialization.backupTable}`)
+    app.log.info(`Archived ${initialization.removeCount} duplicate packages in ${initialization.backupTable}`)
   }
-  app.log('synced')
+  app.log.info('synced')
 
   if (process.env.REPROCESS_ALL === 'True') {
-    app.log('Reporecessing all packages')
+    app.log.info('Reporecessing all packages')
     db.Package.update(
       {
         processing: true
@@ -57,7 +54,14 @@ module.exports = async (app, options = {}) => {
   }
 
   const expressApp = express()
-  expressApp.use(express.static('public'))
+  expressApp.use(express.static(path.join(__dirname, 'public')))
+  // Keep browser dependencies in the lockfile alongside the server packages.
+  const vendor = (url, directory) => expressApp.use(url, express.static(path.join(__dirname, 'node_modules', directory)))
+  vendor('/vendor/bootstrap', 'bootstrap/dist')
+  vendor('/vendor/fontawesome', '@fortawesome/fontawesome-free')
+  vendor('/vendor/github-markdown', 'github-markdown-css')
+  vendor('/vendor/clipboard', 'clipboard/dist')
+  vendor('/vendor/github-buttons', 'github-buttons/dist')
   expressApp.db = db
   expressApp.apicache = apicache.middleware
 
@@ -95,7 +99,7 @@ module.exports = async (app, options = {}) => {
 
     const octokit = await app.auth()
     req.octokit = octokit
-    const { data } = await octokit.apps.getAuthenticated()
+    const { data } = await octokit.rest.apps.getAuthenticated()
 
     req.whoami = data
     res.locals.whoami = data
@@ -122,7 +126,7 @@ module.exports = async (app, options = {}) => {
 
   expressApp.get('/whoami', async function (req, res) {
     const octokit = await app.auth()
-    const { data } = await octokit.apps.getAuthenticated()
+    const { data } = await octokit.rest.apps.getAuthenticated()
     const response = data
     response.process = { version: process.version }
     const { version } = require('./package.json')
@@ -143,12 +147,21 @@ module.exports = async (app, options = {}) => {
       res.redirect('/')
       return
     }
-    res.json(res.json(apicache.getIndex()))
+    res.json(apicache.getIndex())
   })
 
   require('./lib/userAllPackage')(expressApp)
 
-  router.use(expressApp)
+  if (options.addHandler) {
+    // Probot 14 uses native HTTP handlers. Express owns each non-webhook
+    // response, including asynchronous rendering and its final 404 handler.
+    options.addHandler((req, res) => {
+      expressApp(req, res)
+      return true
+    })
+  } else if (options.getRouter) {
+    options.getRouter('/').use(expressApp)
+  }
 
   var removeIsInstall = function (repo) {
     db.Package.findOne({
@@ -227,7 +240,7 @@ module.exports = async (app, options = {}) => {
 
   app.on('installation', async (context) => {
     const payload = context.payload
-    app.log('An installation was ', payload.action)
+    app.log.info('An installation was ', payload.action)
 
     if (payload.action === 'created') {
       for (const repo of payload.repositories) await addRepo(context, repo)

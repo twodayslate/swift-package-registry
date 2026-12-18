@@ -9,18 +9,18 @@
 		<input type="hidden" name="tab" value="<%= tab %>">
 		<input type="hidden" name="token" value="<%= modToken %>">
 		<input type="hidden" name="ids">
-		<button type="button" id="toggle-all" class="btn btn-outline-secondary mr-3" disabled>Select All</button>
-		<span id="selection-count" class="text-muted mr-auto" aria-live="polite">0 of <%= packages.length %> selected</span>
+		<button type="button" id="toggle-all" class="btn btn-outline-secondary me-3" disabled>Select All</button>
+		<span id="selection-count" class="text-muted me-auto" aria-live="polite">0 of <%= packages.length %> selected</span>
 		<button id="process-selected" class="btn btn-primary" type="submit" disabled>Process Selected</button>
 		<% if (locals.user && user.isAdmin) { %>
-			<button id="delete-selected" class="btn btn-danger ml-2" type="submit" formaction="/mod/delete" disabled>Delete Selected</button>
+			<button id="delete-selected" class="btn btn-danger ms-2" type="submit" formaction="/mod/delete" disabled>Delete Selected</button>
 		<% } %>
 	</form>
 	<div class="table-responsive">
 	<table class="table table-striped table-hover">
-		<thead class="thead-dark">
+		<thead class="table-dark">
 			<tr>
-				<th scope="col"><span class="sr-only">Select</span></th>
+				<th scope="col"><span class="visually-hidden">Select</span></th>
 				<th scope="col">ID</th>
 				<th scope="col">Repository</th>
 				<th scope="col">Description</th>
@@ -42,7 +42,7 @@
 			<td><%= package.id %></td>
 			<td>
 				<% if (package.info && package.info.private) { %>
-					<%= package.info.full_name %> <span class="badge badge-secondary">Private</span>
+					<%= package.info.full_name %> <span class="badge text-bg-secondary">Private</span>
 				<% } else if (package.info) { %>
 					<a href="/<%= package.info.full_name %>"><%= package.info.full_name %></a>
 				<% } else { %>

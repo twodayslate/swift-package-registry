@@ -7,14 +7,14 @@
 		<a class="btn btn-primary" href="<%= whoami.html_url %>/installations/new/permissions?target_id=<%= whoami.owner.id %>">Install GitHub App</a>
 	<% } else { %>
 		<div class="d-flex justify-content-between">
-			<a class="btn btn-social btn-github" href="https://github.com/settings/installations/<%= app.id %>"><span class="fa fa-github"></span>GitHub App Settings</a>
+			<a class="btn btn-dark" href="https://github.com/settings/installations/<%= app.id %>"><span class="fa-brands fa-github"></span>GitHub App Settings</a>
 			<a class="btn btn-primary" href="https://github.com/apps/<%= app.app_slug %>/installations/new">+</a>
 		</div>
 
 		<% if (repos.total_count > 0) { %>
 			<h2>Enabled Repositories</h2>
 			<table class="table package-table table-striped table-hover">
-				<thead class="thead-dark">
+				<thead class="table-dark">
 					<tr>
 						<th scope="col">Repository</th>
 						<th scope="col">Description</th>

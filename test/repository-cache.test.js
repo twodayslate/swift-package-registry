@@ -1,7 +1,7 @@
 jest.mock('../lib/add-queue', () => ({ enqueue: jest.fn() }))
 
 const Sequelize = require('sequelize')
-const nock = require('nock')
+const nock = require('nock').default
 const { Octokit } = require('@octokit/rest')
 const { enqueue } = require('../lib/add-queue')
 const { getRepository } = require('../lib/repository-cache')
@@ -29,6 +29,7 @@ beforeEach(async () => {
 })
 afterEach(() => { nock.cleanAll() })
 afterAll(async () => {
+  nock.restore()
   await Package.drop()
   await sequelize.close()
 })
@@ -67,7 +68,7 @@ test('Octokit 304 responses reuse stored metadata and parser output on a package
   const api = nock('https://api.github.com', { reqheaders: { 'if-none-match': etag } })
     .get('/repos/owner/repo').reply(304)
   const req = request()
-  req.octokitWithPersonalAccessToken = new Octokit({ request: { fetch: require('node-fetch') } })
+  req.octokitWithPersonalAccessToken = new Octokit({})
   const res = response()
   await page(req, res)
   expect(api.isDone()).toBe(true)

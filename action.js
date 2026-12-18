@@ -1,4 +1,3 @@
-const core = require('@actions/core')
 const axios = require('axios')
 
 async function webrequest (url, method, payload, headers, username, password) {
@@ -19,6 +18,7 @@ async function webrequest (url, method, payload, headers, username, password) {
 }
 
 async function main () {
+  const core = await import('@actions/core')
   try {
     // inputs from action
     const url = core.getInput('url') || ('https://github.com/' + process.env.GITHUB_REPOSITORY)
