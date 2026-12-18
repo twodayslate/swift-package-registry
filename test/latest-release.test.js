@@ -37,7 +37,7 @@ function tags (names) {
 }
 
 function commit (tag = 'v1.10.0') {
-  respond('/repos/owner/repo/commits/' + tag, { commit: { committer: { date } } })
+  respond('/repos/owner/repo/commits/' + encodeURIComponent(tag), { commit: { committer: { date } } })
 }
 
 test('selects the greatest tag when there are no releases and preserves its original ref', async () => {
@@ -45,6 +45,7 @@ test('selects the greatest tag when there are no releases and preserves its orig
   commit()
   expect(await latestRelease(client, info)).toEqual({
     tag_name: 'v1.10.0',
+    version: '1.10.0',
     name: 'v1.10.0',
     html_url: 'https://github.com/owner/repo/releases/tag/v1.10.0',
     body: '',
@@ -58,7 +59,7 @@ test('selects the greatest tag when there are no releases and preserves its orig
 test('uses the release metadata for the greatest tag regardless of API order or publication date', async () => {
   const release = { tag_name: 'v2.0.0', body: 'Release notes', published_at: date }
   lists([{ tag_name: '1.9.0' }, release, { tag_name: '1.10.0' }], tags(['1.9.0', 'v2.0.0', '1.10.0', '1.8.0']))
-  expect(await latestRelease(client, info)).toEqual(release)
+  expect(await latestRelease(client, info)).toEqual({ ...release, version: '2.0.0' })
 })
 
 test('a newer tag takes precedence over a published release', async () => {
@@ -70,7 +71,7 @@ test('a newer tag takes precedence over a published release', async () => {
 test('retains release metadata for equivalent version tags on the same commit while preferring the unprefixed ref', async () => {
   const release = { tag_name: 'v1.10.0', name: 'Latest release', body: 'Release notes', created_at: date }
   lists([release], ['1.10.0', 'v1.10.0'].map(name => ({ name, commit: { sha: 'abc123' } })))
-  expect(await latestRelease(client, info)).toEqual({ ...release, tag_name: '1.10.0' })
+  expect(await latestRelease(client, info)).toEqual({ ...release, tag_name: '1.10.0', version: '1.10.0' })
 })
 
 test('does not attach release notes from an equivalent version tag on a different commit', async () => {
@@ -88,14 +89,14 @@ test('ignores release versions without a corresponding Git tag', async () => {
 test('excludes a stable-looking tag marked prerelease on GitHub and retains the next eligible release notes', async () => {
   const release = { tag_name: '1.0.0', body: 'Published notes' }
   lists([release, { tag_name: '2.0.0', prerelease: true, body: 'Preview notes' }], tags(['1.0.0', '2.0.0']))
-  expect(await latestRelease(client, info)).toEqual(release)
+  expect(await latestRelease(client, info)).toEqual({ ...release, version: '1.0.0' })
 })
 
 test('excludes equivalent prerelease tag aliases on the same commit', async () => {
   const release = { tag_name: '1.0.0', body: 'Published notes' }
   lists([release, { tag_name: 'v2.0.0', prerelease: true }],
     ['1.0.0', '2.0', '2.0.0', 'v2.0.0'].map(name => ({ name, commit: { sha: 'abc123' } })))
-  expect(await latestRelease(client, info)).toEqual(release)
+  expect(await latestRelease(client, info)).toEqual({ ...release, version: '1.0.0' })
 })
 
 test('a prerelease flag does not exclude an equivalent version tag on a different commit', async () => {
@@ -116,7 +117,7 @@ test('honors prerelease flags from later release pages', async () => {
   })
   respond('/repos/owner/repo/releases?per_page=100&page=2', [{ tag_name: '2.0.0', prerelease: true }])
   respond('/repos/owner/repo/tags?per_page=100', tags(['1.0.0', '2.0.0']))
-  expect(await latestRelease(client, info)).toEqual(release)
+  expect(await latestRelease(client, info)).toEqual({ ...release, version: '1.0.0' })
 })
 
 test('a draft flag does not hide a Git tag and its private release details are never returned', async () => {
@@ -169,4 +170,44 @@ test.each(['releases', 'tags', 'commits/abc123'])('propagates API failures from 
     respond('/repos/owner/repo/' + source, {}, {}, 403)
   }
   await expect(latestRelease(client, info)).rejects.toMatchObject({ status: 403 })
+})
+
+test('ordinary tags do not require a Docker toolchain lookup', async () => {
+  lists([{ tag_name: '1.0.0' }], tags(['1.0.0']))
+  const getToolsVersion = jest.fn()
+  expect(await latestRelease(client, info, getToolsVersion)).toMatchObject({ version: '1.0.0' })
+  expect(getToolsVersion).not.toHaveBeenCalled()
+})
+
+test('matching toolchain tags override greater ordinary tags and retain release notes', async () => {
+  const release = { tag_name: 'v1.2.0@swift-6', name: 'Swift 6 release', body: 'Release notes' }
+  lists([release], tags(['1.0.0', 'v1.2.0@swift-6', '1.3.0', '9.0.0@swift-5']))
+  expect(await latestRelease(client, info, async () => '6.4.4')).toEqual({ ...release, version: '1.2.0' })
+})
+
+test('tag-only toolchain versions retain their ref and a normalized version', async () => {
+  lists([], tags(['v1.2@swift-6.4.4', '2.0.0']))
+  commit('v1.2@swift-6.4.4')
+  expect(await latestRelease(client, info, async () => '6.4.4')).toMatchObject({ tag_name: 'v1.2@swift-6.4.4', version: '1.2.0' })
+})
+
+test('ordinary tags are used when toolchain-specific tags do not match', async () => {
+  lists([{ tag_name: '1.3.0' }], tags(['1.3.0', '9.0.0@swift-5']))
+  expect(await latestRelease(client, info, async () => '6.4.4')).toMatchObject({ tag_name: '1.3.0', version: '1.3.0' })
+})
+
+test('excludes equivalent toolchain prerelease aliases on the same commit', async () => {
+  lists([{ tag_name: 'v2.0.0@swift-6', prerelease: true }, { tag_name: '1.0.0@swift-6' }],
+    ['2.0.0@swift-6.4', 'v2.0.0@swift-6', '1.0.0@swift-6', '9.0.0'].map(name => ({ name, commit: { sha: 'abc123' } })))
+  expect(await latestRelease(client, info, async () => '6.4.4')).toMatchObject({ tag_name: '1.0.0@swift-6', version: '1.0.0' })
+})
+
+test('excluded toolchain tags do not revive ordinary versions that SwiftPM cannot resolve', async () => {
+  lists([{ tag_name: '1.2.0@swift-6', prerelease: true }], tags(['1.0.0', '1.2.0@swift-6', '1.3.0']))
+  expect(await latestRelease(client, info, async () => '6.4.4')).toBeNull()
+})
+
+test('toolchain lookup failures propagate instead of silently choosing ordinary tags', async () => {
+  lists([], tags(['1.2.0@swift-6', '1.3.0']))
+  await expect(latestRelease(client, info, async () => { throw new Error('Docker unavailable') })).rejects.toThrow('Docker unavailable')
 })

@@ -4,6 +4,10 @@ jest.mock('../models', () => ({
   Package: { update: jest.fn().mockResolvedValue([0]), findOrCreate: jest.fn(), findOne: jest.fn() }
 }))
 jest.mock('../lib/add-queue', () => ({ enqueue: jest.fn() }))
+jest.mock('../lib/swift-toolchain', () => ({
+  swiftImage: 'swift:latest',
+  loadSwiftToolchain: jest.fn().mockResolvedValue({ image: 'sha256:swift644', version: '6.4.4' })
+}))
 
 const { Context, ProbotOctokit } = require('probot')
 const registerApp = require('..')
@@ -97,7 +101,8 @@ test.each([
   [[{ tag_name: '1.0.0' }], ['v1.10.0'], 'v1.10.0'],
   [[{ tag_name: '1.9.0' }, { tag_name: 'v2.0.0' }], ['1.10.0', 'v2.0.0'], 'v2.0.0'],
   [[{ tag_name: '1.1.0', prerelease: true }], ['1.0.0', '1.1.0'], '1.0.0'],
-  [[], ['1.0.0', 'v1.2'], 'v1.2']
+  [[], ['1.0.0', 'v1.2'], 'v1.2'],
+  [[], ['1.0.0', 'v1.2@swift-6', '1.3.0'], 'v1.2@swift-6']
 ])('webhook ingestion checks Package.swift at the greatest version: %j, %j', async (releases, tags, ref) => {
   const { handler, context } = await setup()
   const info = { id: 42, full_name: 'sample/library', private: false, default_branch: 'main' }

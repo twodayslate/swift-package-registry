@@ -46,5 +46,26 @@ test.each([
 
 test('discovers prerelease versions in SwiftPM order', () => {
   const names = ['1.0.0-alpha.1', '1.0.0-beta.1', '1.0.0', '1.0.1', '1.0.2-dev', '1.0.2-dev.2', '1.0.4-alpha']
-  expect(names.map(parseTag).sort(compareVersions).map(version => version.version)).toEqual(names)
+  expect(names.map(tag => parseTag(tag)).sort(compareVersions).map(version => version.version)).toEqual(names)
+})
+
+test.each(['6', '6.4', '6.4.4'])('parses tags matching Swift toolchain suffix @swift-%s', suffix => {
+  expect(parseTag('v1.2-beta.1@swift-' + suffix, '6.4.4').version).toBe('1.2.0-beta.1')
+})
+
+test.each(['5', '6.3', '6.4.3', '06', '6.4.4.1'])('ignores nonmatching Swift toolchain suffix @swift-%s', suffix => {
+  expect(parseTag('1.2.0@swift-' + suffix, '6.4.4')).toBeNull()
+})
+
+test.each([
+  [['1.0.0', '1.2.0@swift-6', '1.3.0'], '1.2.0@swift-6'],
+  [['1.0.0', '1.2.0@swift-5', '1.3.0'], '1.3.0'],
+  [['1.2.0@swift-6', '1.3.0@swift-6.4', '1.1.0@swift-6.4.4', '9.0.0'], '1.3.0@swift-6.4'],
+  [['v1.2.0@swift-6', '1.2.0@swift-6'], '1.2.0@swift-6'],
+  [['1.2.0@swift-6', '1.2.0@swift-6.4', '1.2.0@swift-6.4.4'], '1.2.0@swift-6.4.4'],
+  [['nightly@swift-6', '1.3.0'], '1.3.0']
+])('uses SwiftPM version-specific tag selection for %j', (names, name) => {
+  const latest = latestTag(names.map(name => ({ name })), '6.4.4')
+  expect(latest.tag.name).toBe(name)
+  expect(latest.version.version).not.toContain('@swift-')
 })

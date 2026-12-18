@@ -34,11 +34,14 @@ It selects the greatest eligible version, accepts a `v` prefix and two-component
 versions such as `1.2`, and prefers more specific tags and then tags without a `v`
 prefix for equivalent versions. GitHub releases marked prerelease are excluded,
 including equivalent version tags pointing to the same commit. Other prerelease
-tags remain discoverable. Published GitHub releases provide names, notes, links
+tags remain discoverable. Matching `@swift-MAJOR[.MINOR[.PATCH]]` tags take
+precedence over ordinary tags, using the Swift version in the processing Docker
+image. Nonmatching toolchain tags are ignored. GitHub prerelease exclusions apply
+within the selected tag set. Published GitHub releases provide names, notes, links
 and dates for the selected tag. Draft release details are never published.
-Tags without a published release use the tagged commit's date. If no version tag
-exists, the registry uses the default branch. This discovers a package's latest
-version; resolving dependencies still uses SwiftPM inside Docker.
+Tags without a published release use the tagged commit's date. If no eligible
+version remains, the registry uses the default branch. This discovers a package's
+latest version; resolving dependencies still uses SwiftPM inside Docker.
 
 Docker is used to help validate packages. Just parsing <samp>Package.swift</samp> is not always enough. It is also an additional check for Swift version compatability.
 

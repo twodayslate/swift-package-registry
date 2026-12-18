@@ -2,6 +2,9 @@ jest.mock('dockerode', () => jest.fn(() => ({
   ping: jest.fn().mockResolvedValue(),
   pull: jest.fn().mockResolvedValue(),
   modem: { followProgress: jest.fn((stream, callback) => callback()) },
+  getImage: jest.fn(() => ({
+    inspect: jest.fn().mockResolvedValue({ Id: 'sha256:swift644', Config: { Env: ['SWIFT_VERSION=swift-6.4.4-RELEASE'] } })
+  })),
   createContainer: jest.fn().mockResolvedValue({
     start: async () => {},
     stop: callback => callback(),
@@ -271,6 +274,8 @@ test.each([
   [[{ tag_name: '1.9.0' }, { tag_name: 'v2.0.0', body: 'Release notes' }], ['1.10.0', 'v2.0.0'], 'v2.0.0'],
   [[{ tag_name: '1.1.0', prerelease: true, body: 'Preview notes' }, { tag_name: '1.0.0', body: 'Release notes' }], ['1.0.0', '1.1.0'], '1.0.0'],
   [[], ['1.0.0', 'v1.2'], 'v1.2'],
+  [[], ['1.0.0', 'v1.2@swift-6', '1.3.0'], 'v1.2@swift-6'],
+  [[{ tag_name: 'v1.2@swift-6', body: 'Release notes' }], ['v1.2@swift-6', '1.3.0'], 'v1.2@swift-6'],
   [[], ['1.0.0', '1.2.0-beta.1'], '1.2.0-beta.1']
 ])('parses the greatest version and reads its README: %j, %j', async (releases, tags, expected) => {
   const pkg = await Package.create({ github_id: 42, info })
@@ -294,6 +299,11 @@ test.each([
   expect(asyncRunCommand).toHaveBeenCalledWith(expect.anything(), [
     'git', 'clone', 'https://github.com/owner/repo.git', '--recurse-submodules', '--branch', expected, '--single-branch', 'package'
   ], '/usr/src/')
+  if (expected.includes('@swift-')) {
+    expect(pkg.latest_release.version).toBe('1.2.0')
+    expect(docker.createContainer).toHaveBeenCalledWith(expect.objectContaining({ Image: 'sha256:swift644' }))
+    expect(docker.pull).toHaveBeenCalledTimes(1)
+  }
   if (releases.some(release => release.tag_name === expected && release.body)) {
     expect(render).toHaveBeenCalledWith({ text: 'Release notes', mode: 'gfm', context: info.full_name })
     expect(pkg.latest_release.body).toBe('<p>Release notes</p>')
