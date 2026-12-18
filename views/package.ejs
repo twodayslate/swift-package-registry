@@ -2,7 +2,7 @@
 	<% if (!package || package.processing || !package.info) { %>
 		<div class="text-center">
 			<div class="spinner-border" style="width: 3rem; height: 3rem;" role="status">
-	  			<span class="sr-only">Loading...</span>
+				<span class="visually-hidden">Loading...</span>
 			</div>
 			<p>Package is still processing. This should only take a few minutes.</p>
 		</div>
@@ -39,12 +39,12 @@
 				<h2>Forked Package</h2>
 				This repository is a fork of another repository. You might be more interested in <a href="/<%= package.info.parent.full_name %>">the parent</a>.
 
-				<a class="btn btn-block btn-social btn-github my-3" href="<%=package.info.parent.html_url %>">
-	    			<span class="fa fa-github"></span> <%= package.info.parent.full_name %>
+				<a class="btn d-block w-100 btn-dark my-3" href="<%=package.info.parent.html_url %>">
+				<span class="fa-brands fa-github"></span> <%= package.info.parent.full_name %>
 	 			</a>
 			</div>
 		<% } %>
-			<div class="jumbotron py-3">
+			<div class="p-4 bg-light rounded-3 py-3">
 				<div class="row">
 					<div class="col">
 						<div class="d-flex">
@@ -63,7 +63,7 @@
 						</div>
 					</div>
 					<div class="col d-flex">
-						<span class="align-self-baseline align-self-end ml-auto"><a class="github-button" href="https://github.com/<%= package.info.full_name %>" data-icon="octicon-star" data-size="large" data-show-count="true" aria-label="Star <%= package.info.full_name %> on GitHub">Star</a></span>
+						<span class="align-self-baseline align-self-end ms-auto"><a class="github-button" href="https://github.com/<%= package.info.full_name %>" data-icon="octicon-star" data-size="large" data-show-count="true" aria-label="Star <%= package.info.full_name %> on GitHub">Star</a></span>
 					</div>	
 				</div>
 
@@ -72,13 +72,13 @@
 				<% if(package.topics) { %>
 					<div class="my-3">
 					<% package.topics.forEach(function(tag) { %>
-						<a class="badge badge-primary" href="/search?topic=<%= tag %>"><%= tag %></a>
+						<a class="badge text-bg-primary" href="/search?topic=<%= tag %>"><%= tag %></a>
 					<% }) %>
 					</div>
 				<% } %>
 
-				<a class="btn btn-block btn-social btn-github my-3" href="<%=package.info.html_url %>">
-	    			<span class="fa fa-github"></span> <%= package.info.full_name %>
+				<a class="btn d-block w-100 btn-dark my-3" href="<%=package.info.html_url %>">
+				<span class="fa-brands fa-github"></span> <%= package.info.full_name %>
 	 			</a>
 
 	 			<div class="card my-3">
@@ -87,21 +87,21 @@
 	 					<% if (package.latest_release) { %>
 			 				<div class="input-group mb-3">
 								<input readonly value=".Package(url: &quot;<%= package.info.clone_url %>&quot;, .upToNextMajor(from: &quot;<%= package.latest_release.tag_name.replace("v", "") %>&quot;))" class="form-control code-block" id="release-copy">
-								<span class="input-group-append">
+
 									<button class="btn clippy btn-secondary" data-clipboard-target="#release-copy" aria-label="Copy">
-		    							<i class="fa fa-copy" aria-hidden="true"></i><span class="d-none" aria-hidden="true"> Copy</span>
+									<i class="fa-regular fa-copy" aria-hidden="true"></i><span class="d-none" aria-hidden="true"> Copy</span>
 									</button>
-								</span>
+
 							</div>
 						<% } %>
 
 						<div class="input-group">
 								<input readonly value=".Package(url: &quot;<%= package.info.clone_url %>&quot;, branch: &quot;<%= package.info.default_branch %>&quot;)" class="form-control code-block" id="branch-copy">
-								<span class="input-group-append">
+
 									<button class="btn clippy btn-secondary" data-clipboard-target="#branch-copy" aria-label="Copy">
-		    							<i class="fa fa-copy" aria-hidden="true"></i><span class="d-none" aria-hidden="true"> Copy</span>
+									<i class="fa-regular fa-copy" aria-hidden="true"></i><span class="d-none" aria-hidden="true"> Copy</span>
 									</button>
-								</span>
+
 						</div>
 					</div>
 				</div>
@@ -137,16 +137,14 @@
 						<li class="list-group-item">Swift Tools <%= package.tools_version %></li>
 					</ul>
 
-					<button type="button" class="btn btn-link" data-toggle="modal" data-target=".bd-description-modal">View Raw Output</button>
+					<button type="button" class="btn btn-link" data-bs-toggle="modal" data-bs-target=".bd-description-modal">View Raw Output</button>
 
 					<div class="modal fade bd-description-modal" tabindex="-1" role="dialog" aria-labelledby="mySmallModalLabel" aria-hidden="true">
 					  <div class="modal-dialog modal-xl" role="document">
 						<div class="modal-content">
 							<div class="modal-header">
 								<h5 class="modal-title">Description</h5>
-								<button type="button" class="close" data-dismiss="modal" aria-label="Close">
-								  <span aria-hidden="true">&times;</span>
-								</button>
+								<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 							   </div>
 							<div class="modal-body">
 								<pre><%= JSON.stringify(package.description, null, 2) %></pre>
@@ -155,7 +153,7 @@
 					  </div>
 					</div>
 
-					<button type="button" class="btn btn-link" data-toggle="modal" data-target=".bd-dump-modal">View Package</button>
+					<button type="button" class="btn btn-link" data-bs-toggle="modal" data-bs-target=".bd-dump-modal">View Package</button>
 
 					<a href="/<%= package.info.owner.login %>" class="btn btn-link">View More Packages from this Author</a>
 
@@ -164,9 +162,7 @@
 						<div class="modal-content">
 							<div class="modal-header">
 								<h5 class="modal-title">Package Dump</h5>
-								<button type="button" class="close" data-dismiss="modal" aria-label="Close">
-								  <span aria-hidden="true">&times;</span>
-								</button>
+								<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 							   </div>
 							<div class="modal-body">
 								<pre><%= JSON.stringify(package.dump, null, 2) %></pre>
@@ -184,9 +180,9 @@
 							<% let depurl = new URL(dep.url); %>
 							<% if (depurl.hostname == "github.com") { %>
 								<% let deppath = depurl.pathname.replace('.git', ''); %>
-								<li class="list-group-item d-flex justify-content-between align-items-center"><a href="<%= deppath %>"><%= dep.name %></a><span class="badge badge-secondary badge-pill"><%= dep.version %></span></li>
+								<li class="list-group-item d-flex justify-content-between align-items-center"><a href="<%= deppath %>"><%= dep.name %></a><span class="badge text-bg-secondary rounded-pill"><%= dep.version %></span></li>
 							<% } else { %>
-								<li class="list-group-item d-flex justify-content-between align-items-center"><%= dep.name %><span class="badge badge-secondary badge-pill"><%= dep.version %></span></li>
+								<li class="list-group-item d-flex justify-content-between align-items-center"><%= dep.name %><span class="badge text-bg-secondary rounded-pill"><%= dep.version %></span></li>
 							<% } %>
 						<% }) %>
 					<% } else { %>
@@ -195,7 +191,7 @@
 					</ul>
 
 
-					<button type="button" class="btn btn-link" data-toggle="modal" data-target=".bd-example-modal-sm">View Raw Output</button>
+					<button type="button" class="btn btn-link" data-bs-toggle="modal" data-bs-target=".bd-example-modal-sm">View Raw Output</button>
 
 					<div class="modal fade bd-example-modal-sm" tabindex="-1" role="dialog" aria-labelledby="mySmallModalLabel" aria-hidden="true">
 					  <div class="modal-dialog modal-xl" role="document">
@@ -203,9 +199,7 @@
 						<div class="modal-content">
 							<div class="modal-header">
 								<h5 class="modal-title">Dependencies</h5>
-								<button type="button" class="close" data-dismiss="modal" aria-label="Close">
-								  <span aria-hidden="true">&times;</span>
-								</button>
+								<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 							   </div>
 							<div class="modal-body">
 								<pre><%= JSON.stringify(package.dependencies, null, 2) %></pre>

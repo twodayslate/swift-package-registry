@@ -4,9 +4,7 @@
 	<% if(flash.error) { %>
 		<div class="alert alert-warning alert-dismissible fade show" role="alert">
 	        <%= flash.error.message || flash.error %>
-	        <button type="button" class="close" data-dismiss="alert" aria-label="Close">
-	            <span aria-hidden="true">&times;</span>
-	        </button>
+	<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
 	    </div>
 	<% } %>
 <% } %> 
@@ -14,10 +12,10 @@
 <form class="form my-3" action="/search" method="GET">
 	<div class="input-group">
     <input class="form-control form-control-lg" type="text" placeholder="Find packages" aria-label="Search Swift Package Registry" id="term" name="term">
-    <span class="input-group-append">
+
     	<button type="submit" class="btn btn-primary">Search</button>
-    	</span>
-    </input>
+
+
     </div>
 </form>
 
@@ -25,7 +23,7 @@
 <div class="col-lg-8">
 	<h2>Popular Swift Packages</h2>
 	<table class="table package-table table-striped table-hover">
-		<thead class="thead-dark">
+		<thead class="table-dark">
 			<tr>
 			<th scope="col">Name</th>
 			<th scope="col">Description</th>
@@ -64,7 +62,7 @@
 					<%= package.info.name %>
 				<% } %>
 			</a>
-			<span class="badge badge-primary badge-pill"><%= package.info.stargazers_count %></span>
+			<span class="badge text-bg-primary rounded-pill"><%= package.info.stargazers_count %></span>
 		</li>
 	  <% }); %>
 	</ul>
@@ -80,7 +78,7 @@
 					<%= package.info.name %>
 				<% } %>
 			</a>
-			<span class="badge badge-primary badge-pill"><%= package.info.stargazers_count %></span>
+			<span class="badge text-bg-primary rounded-pill"><%= package.info.stargazers_count %></span>
 		</li>
 	  <% }); %>
 	</ul>

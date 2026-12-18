@@ -27,7 +27,7 @@ beforeEach(async () => {
   options = { ttl: 60000 }
   generate = jest.fn(async () => JSON.stringify({ value: 'fresh' }))
   const app = express()
-  app.get('*', (req, res, next) => cache.send(req, res, { ...options, generate }).catch(next))
+  app.get('/{*path}', (req, res, next) => cache.send(req, res, { ...options, generate }).catch(next))
   app.use((err, req, res, next) => res.status(500).json({ error: err.message }))
   server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')

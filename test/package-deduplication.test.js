@@ -125,11 +125,11 @@ test('startup archives exact full rows before alter-sync and enforces uniqueness
 test('actual app startup cleans duplicates before registration and repeat startup is idempotent', async () => {
   await Package.bulkCreate([record(1, 123), record(2, 123)])
   const registerApp = require('..')
-  const app = { log: jest.fn(), on: jest.fn() }
+  const app = { log: { info: jest.fn() }, on: jest.fn() }
   await registerApp(app)
   expect(await Package.count()).toBe(1)
   expect(app.on).toHaveBeenCalled()
-  expect(app.log.mock.calls.some(([message]) => message.includes('Archived 1 duplicate'))).toBe(true)
+  expect(app.log.info.mock.calls.some(([message]) => message.includes('Archived 1 duplicate'))).toBe(true)
   const beforeTables = await tables()
   await registerApp(app)
   expect(await tables()).toEqual(beforeTables)
@@ -286,7 +286,7 @@ test('a final schema-sync failure rolls back cleanup, archive, and index and pre
     return original(opts)
   })
   const registerApp = require('..')
-  const app = { log: jest.fn(), on: jest.fn() }
+  const app = { log: { info: jest.fn() }, on: jest.fn() }
   try {
     await expect(registerApp(app)).rejects.toBe(failure)
   } finally {

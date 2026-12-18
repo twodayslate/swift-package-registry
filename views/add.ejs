@@ -1,5 +1,5 @@
 <div class="container" id="add">
-    <div class="jumbotron my-4">
+    <div class="p-4 bg-light rounded-3 my-4">
         <h2 class="display-4">GitHub App Support</h2>
         <p class="lead">Add and update your Swift packages automatically by adding the <a href="/"><%= whoami.name %></a> <a href="<%= whoami.html_url %>">GitHub App</a> to your repository!</p>
           <hr class="my-4">
@@ -11,18 +11,16 @@
     <% if (flash && flash.error) { %>
         <div class="alert alert-warning alert-dismissible fade show" role="alert">
             <%= flash.error %>
-            <button type="button" class="close" data-dismiss="alert" aria-label="Close">
-                <span aria-hidden="true">&times;</span>
-            </button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     <% } %>
     <form action="/add" method="post" class="form">
         <div class="input-group">
         <input class="form-control form-control-lg" type="url" placeholder="https://github.com/%s/%s" id="url" name="url">
-        <span class="input-group-append">
+
             <button type="submit" class="btn btn-primary">Add</button>
-            </span>
-        </input>
+
+
         </div>
     </form>
     <div class="container">

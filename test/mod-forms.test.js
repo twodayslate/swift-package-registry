@@ -25,9 +25,9 @@ let server
 beforeAll(async () => {
   const router = express()
   const app = {
-    log: jest.fn(),
+    log: { info: jest.fn() },
     on: jest.fn(),
-    auth: async () => ({ apps: { getAuthenticated: async () => ({ data: {} }) } })
+    auth: async () => ({ rest: { apps: { getAuthenticated: async () => ({ data: {} }) } } })
   }
   await registerApp(app, { getRouter: () => router })
   server = router.listen(0, '127.0.0.1')

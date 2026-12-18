@@ -27,9 +27,9 @@ jsonCache.setGenerationStore(generationStore)
 Object.assign(db, { sequelize, Sequelize, Package, JsonCacheGeneration })
 
 const app = {
-  log: jest.fn(),
+  log: { info: jest.fn() },
   on: jest.fn(),
-  auth: jest.fn().mockResolvedValue({ apps: { getAuthenticated: async () => ({ data: { name: 'Registry' } }) } })
+  auth: jest.fn().mockResolvedValue({ rest: { apps: { getAuthenticated: async () => ({ data: { name: 'Registry' } }) } } })
 }
 let server
 let count

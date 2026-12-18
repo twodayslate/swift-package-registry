@@ -116,15 +116,27 @@ page does not change any records.
 #### Install dependencies
 
 Use the Node version in `.nvmrc` and the dependencies in `package-lock.json`.
-Keep install scripts enabled so `patch-package` applies the committed Probot
-and search parser fixes.
+Node 24.24.0 or newer is required. Keep install scripts enabled so
+`patch-package` applies the committed search parser fix; installation fails if
+that patch no longer applies.
+
+The website and GitHub webhook bot share Probot 14's HTTP server. `npm start`
+uses the programmatic runner in `app.js`, which does not install Probot's default
+homepage redirect. The old Probot patch is therefore no longer necessary. Use
+`npm start` rather than `probot run ./index.js`, which would claim `/` for Probot.
+The listener defaults to `0.0.0.0` for containers and reverse proxies; set `HOST`
+to override it. Browser libraries are installed from npm and served under `/vendor/`.
+
+The security overrides in `package.json` update Sequelize's UUID implementation,
+Jest's glob and minimatch dependencies, and the linter cache's rimraf dependency.
+Remove them when upstream dependencies include the fixes.
 
 ```sh
 nvm use
 npm ci
 ```
 
-Setup <samp>.env</samp>. You can use <samp>.env.exmaple</samp> as a base.
+Setup <samp>.env</samp>. You can use <samp>.env.example</samp> as a base.
 
 #### Run the bot
 ```
@@ -134,10 +146,19 @@ npm start
 *GitHub Action*
 
 ```sh
-ncc build -o action action.js 
+npm run build:action
 ```
 
-For locally testing Swift Package Collections you will need to be using TLS/SSL. This can be achieved with the `https-localhost` npm package and manually modifying probot to use that over it's regular express web server.
+Commit the generated `action/` files after rebuilding. CI checks that the bundle
+matches the source and lockfile. The Action runs on Node 24.
+
+Run `npm test` with PostgreSQL available (set `POSTGRESQL_SERVER` if needed).
+The tests cover signed webhooks, website routes and assets, OAuth, package
+processing and JSON APIs. Jest uses Node's VM modules to test ESM dependencies.
+`npm audit` checks both production and development dependencies.
+
+For local Swift Package Collection testing, put an HTTPS reverse proxy in front
+of the server.
 
 ### Contributing
 
