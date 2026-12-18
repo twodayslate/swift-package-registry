@@ -120,7 +120,7 @@ Node 24.24.0 or newer is required. Keep install scripts enabled so
 `patch-package` applies the committed search parser fix; installation fails if
 that patch no longer applies.
 
-The website and GitHub webhook bot share Probot 14's HTTP server. `npm start`
+The website and GitHub webhook bot share one HTTP listener. `npm start`
 uses the programmatic runner in `app.js`, which does not install Probot's default
 homepage redirect. The old Probot patch is therefore no longer necessary. Use
 `npm start` rather than `probot run ./index.js`, which would claim `/` for Probot.
@@ -128,6 +128,13 @@ The listener defaults to `0.0.0.0` for containers and reverse proxies; set `HOST
 to override it. GitHub webhook deliveries default to `POST /`, preserving existing
 GitHub App settings while the website serves `GET /`. Set `WEBHOOK_PATH` to use a
 custom webhook path. Browser libraries are installed from npm and served under `/vendor/`.
+
+For Plesk/Passenger, keep `app.js` as the Application Startup File. It starts when
+Passenger loads it and lets Passenger manage its Unix socket, using Probot's
+public application and webhook APIs. Supply the GitHub App credentials through
+Plesk or `.env`; runtime environment values take precedence over `.env` values.
+Configure GitHub to deliver webhooks directly to the application URL under
+Passenger. `WEBHOOK_PROXY_URL` is supported by the standalone runner for development.
 
 The security overrides in `package.json` update Sequelize's UUID implementation,
 Jest's glob and minimatch dependencies, and the linter cache's rimraf dependency.
