@@ -228,12 +228,22 @@ module.exports = async (app, options = {}) => {
     }
   }
 
+  async function addRepos (context, repositories) {
+    for (const repo of repositories) {
+      try {
+        await addRepo(context, repo)
+      } catch (err) {
+        app.log.error({ err, repository: repo.full_name }, 'Failed to import repository')
+      }
+    }
+  }
+
   app.on('installation', async (context) => {
     const payload = context.payload
     app.log.info('An installation was ', payload.action)
 
     if (payload.action === 'created') {
-      for (const repo of payload.repositories) await addRepo(context, repo)
+      await addRepos(context, payload.repositories)
     } else if (payload.action === 'deleted') {
       payload.repositories.forEach(async function (repo) {
         removeIsInstall(repo)
@@ -247,7 +257,7 @@ module.exports = async (app, options = {}) => {
       return
     }
     if (payload.repositories_added) {
-      for (const repo of payload.repositories_added) await addRepo(context, repo)
+      await addRepos(context, payload.repositories_added)
     }
     if (payload.repositories_removed) {
       payload.repositories_removed.forEach(function (repo) {

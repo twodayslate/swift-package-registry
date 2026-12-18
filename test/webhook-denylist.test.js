@@ -13,7 +13,7 @@ const { enqueue } = require('../lib/add-queue')
 beforeEach(() => jest.clearAllMocks())
 
 async function setup () {
-  const app = { log: { info: jest.fn() }, on: jest.fn() }
+  const app = { log: { info: jest.fn(), error: jest.fn() }, on: jest.fn() }
   await registerApp(app)
   const handler = app.on.mock.calls.find(([events]) => Array.isArray(events) && events.includes('release'))[1]
   const octokit = new ProbotOctokit({ auth: 'test' })
@@ -90,6 +90,45 @@ test('installation ingestion uses the locked Probot context and GitHub content A
     owner: 'sample', repo: 'library', ref: 'main', path: 'Package.swift'
   })
   expect(enqueue).toHaveBeenCalledWith(context, pkg, { rerunIfRunning: true })
+})
+
+describe.each(['installation', 'installation_repositories'])('%s batches', event => {
+  test.each(['releases', 'tags', 'metadata', 'database'])('continues importing later repositories after a %s failure', async stage => {
+    const { app, context } = await setup()
+    const handler = app.on.mock.calls.find(([name]) => name === event)[1]
+    const repositories = ['first', 'second', 'third'].map((name, index) => ({
+      id: index + 1, full_name: 'sample/' + name, private: false, default_branch: 'main'
+    }))
+    context.payload = event === 'installation'
+      ? { action: 'created', repositories }
+      : { repositories_added: repositories }
+    const failure = Object.assign(new Error('Repository unavailable'), { status: 404 })
+    context.octokit.paginate.mockImplementation(async (route, { repo }) => {
+      if (repo === 'first' && route.endsWith('/' + stage)) throw failure
+      return []
+    })
+    context.octokit.rest.repos.get.mockImplementation(async ({ repo }) => {
+      if (repo === 'first' && stage === 'metadata') throw failure
+      return { data: repositories.find(info => info.full_name === 'sample/' + repo) }
+    })
+    const packages = repositories.map(info => ({
+      id: info.id, github_id: String(info.id), info, constructor: db.Package, save: jest.fn(), set: jest.fn()
+    }))
+    db.Package.findOrCreate.mockImplementation(async ({ where }) => {
+      if (where.github_id === 1 && stage === 'database') throw failure
+      return [packages.find(pkg => pkg.id === where.github_id), true]
+    })
+    db.Package.update.mockResolvedValue([1])
+
+    await expect(handler(context)).resolves.toBeUndefined()
+
+    expect(enqueue.mock.calls.map(([, pkg]) => pkg.info.full_name)).toEqual(['sample/second', 'sample/third'])
+    expect(app.log.error).toHaveBeenCalledTimes(1)
+    expect(app.log.error).toHaveBeenCalledWith({ err: failure, repository: 'sample/first' }, 'Failed to import repository')
+    if (stage === 'releases' || stage === 'tags') {
+      expect(context.octokit.rest.repos.getContent.mock.calls.map(([params]) => params.repo)).toEqual(['second', 'third'])
+    }
+  })
 })
 
 test.each([
