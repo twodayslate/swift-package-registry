@@ -92,9 +92,10 @@ and **Duplicates** (`/mod/duplicates`) tabs. Each supports the same advanced
 search, and switching tabs preserves the search term. Bulk processing and
 admin-only deletion stay scoped to the active tab and search.
 
-Duplicates groups records sharing a GitHub repository ID or a repository name
-(ignoring case and surrounding whitespace). It includes private, excluded,
-processing and failed records for review, with record IDs, errors and timestamps.
+The Duplicates tab groups records by GitHub repository ID, including IDs stored
+only in legacy repository metadata, or by repository name (ignoring case and
+surrounding whitespace). It includes private, excluded, processing and failed
+records for review, with record IDs, errors and timestamps.
 Searching keeps the full group visible when any member matches. Viewing the
 page does not change any records.
 

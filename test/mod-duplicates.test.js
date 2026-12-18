@@ -52,6 +52,46 @@ test('groups a shared GitHub ID even when repository names differ', async () => 
   expect(await Package.count()).toBe(3)
 })
 
+test.each([123, '9007199254740993'])('groups renamed legacy repositories using info.id %j', async githubId => {
+  await Package.bulkCreate([
+    record(githubId, 'owner/renamed'),
+    record(null, 'owner/original', { info: { id: githubId, full_name: 'owner/original' } }),
+    record(null, undefined, { info: { id: String(githubId) } }),
+    record(456, 'unrelated/repo')
+  ])
+  const { res } = await page({ isMod: true }, 'owner/original')
+  const data = res.render.mock.calls[0][1]
+  expect(data.groups).toHaveLength(1)
+  expect(data.groups[0].matches).toEqual([{ kind: 'github_id', value: String(githubId) }])
+  expect(data.groups[0].packages.map(pkg => pkg.id)).toEqual([1, 2, 3])
+  expect(data.groups[0].packages.map(pkg => pkg.github_id)).toEqual(Array(3).fill(String(githubId)))
+  const html = await ejs.renderFile('views/mod-duplicates.ejs', data)
+  expect(html).toContain('owner/renamed')
+  expect(html).toContain('owner/original')
+  expect(html).toContain('GitHub repository ID:</strong> ' + githubId)
+  expect(html).not.toContain('<td>Unknown</td>')
+})
+
+test('prefers the github_id column over conflicting repository metadata', async () => {
+  await Package.bulkCreate([
+    record(10, 'owner/first', { info: { id: 20, full_name: 'owner/first' } }),
+    record(20, 'owner/second'),
+    record(null, 'owner/legacy', { info: { id: 20, full_name: 'owner/legacy' } })
+  ])
+  const groups = await duplicatePackages(Package)
+  expect(groups).toHaveLength(1)
+  expect(groups[0].matches).toEqual([{ kind: 'github_id', value: '20' }])
+  expect(groups[0].packages.map(pkg => pkg.id)).toEqual([2, 3])
+})
+
+test('missing and blank legacy IDs never form duplicate groups', async () => {
+  await Package.bulkCreate([undefined, null, '', '   '].flatMap(id => [
+    record(null, undefined, { info: { id } }),
+    record(null, undefined, { info: { id } })
+  ]))
+  expect(await duplicatePackages(Package)).toEqual([])
+})
+
 test('matches names ignoring case and whitespace, including missing or conflicting GitHub IDs', async () => {
   await Package.bulkCreate([
     record(10, 'Owner/Repo'), record(null, 'owner/repo'), record(20, ' OWNER/REPO '),
