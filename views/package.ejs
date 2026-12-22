@@ -177,8 +177,8 @@
 					<% if (package.dependencies && package.dependencies.dependencies && package.dependencies.dependencies.length > 0) { %>
 
 						<% package.dependencies.dependencies.forEach(function(dep) { %>
-							<% let depurl = new URL(dep.url); %>
-							<% if (depurl.hostname == "github.com") { %>
+							<% const depurl = typeof dep.url === "string" ? URL.parse(dep.url) : null; %>
+							<% if (depurl && depurl.hostname == "github.com") { %>
 								<% let deppath = depurl.pathname.replace('.git', ''); %>
 								<li class="list-group-item d-flex justify-content-between align-items-center"><a href="<%= deppath %>"><%= dep.name %></a><span class="badge text-bg-secondary rounded-pill"><%= dep.version %></span></li>
 							<% } else { %>
