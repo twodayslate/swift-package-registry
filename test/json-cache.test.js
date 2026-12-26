@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const express = require('express')
 const { once } = require('events')
+const { Writable } = require('stream')
 const { randomUUID } = require('crypto')
 const { createJsonCache: factory } = require('../lib/json-cache')
 
@@ -296,9 +297,7 @@ test('streaming falls back to the iterator when the cache disk cannot be opened'
   expect(generate).toHaveBeenCalledTimes(1)
 })
 
-test('a disk that fills mid-export lets both active readers finish without caching partial JSON', async () => {
-  options = { ...options, stream: true, memory: false }
-  const resume = Promise.withResolvers()
+function failSecondCacheWrite () {
   const open = fs.promises.open.bind(fs.promises)
   jest.spyOn(console, 'error').mockImplementation(() => {})
   jest.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
@@ -308,6 +307,12 @@ test('a disk that fills mid-export lets both active readers finish without cachi
       .mockRejectedValueOnce(Object.assign(new Error('Full disk'), { code: 'ENOSPC' }))
     return file
   })
+}
+
+test('a disk that fills mid-export lets both active readers finish without caching partial JSON', async () => {
+  options = { ...options, stream: true, memory: false }
+  const resume = Promise.withResolvers()
+  failSecondCacheWrite()
   generate.mockImplementation(async function * () {
     yield '[1'
     await resume.promise
@@ -323,6 +328,98 @@ test('a disk that fills mid-export lets both active readers finish without cachi
   expect(await body()).toEqual([1, 2, 3])
   expect(generate).toHaveBeenCalledTimes(2)
   expect(await fs.promises.readdir(path.join(directory, await generationStore.read()))).toEqual([])
+})
+
+test('a request in a cache lookup when the disk fills gets the entire export', async () => {
+  options = { ...options, stream: true, memory: false }
+  failSecondCacheWrite()
+  const write = Promise.withResolvers()
+  const diskFull = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  generate.mockImplementationOnce(async function * () {
+    yield '[1'
+    await write.promise
+    yield ',2'
+    diskFull.resolve()
+    await finish.promise
+    yield ',3]'
+  })
+  generate.mockImplementation(async function * () { yield '[1,2,3]' })
+  const first = await request()
+  const lookup = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const read = generationStore.read.getMockImplementation()
+  generationStore.read.mockImplementationOnce(async () => {
+    lookup.resolve()
+    await release.promise
+    return read()
+  })
+  const pending = request()
+  await lookup.promise
+  write.resolve()
+  await diskFull.promise
+  release.resolve()
+  const second = await pending
+  finish.resolve()
+  expect(await first.json()).toEqual([1, 2, 3])
+  expect(await second.json()).toEqual([1, 2, 3])
+  expect(generate).toHaveBeenCalledTimes(2)
+})
+
+test('a stalled reader of a failed export cannot block a retry or evict the replacement', async () => {
+  options = { ...options, stream: true, memory: false }
+  const fail = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const failure = new Error('First scan failed')
+  generate.mockImplementationOnce(async function * () {
+    yield '[1'
+    await fail.promise
+    throw failure
+  })
+  generate.mockImplementation(async function * () {
+    yield '[2'
+    await finish.promise
+    yield ']'
+  })
+
+  // Hold the first write so this reader stays behind the HTTP client.
+  const blocked = Promise.withResolvers()
+  const slow = new Writable({
+    highWaterMark: 1,
+    write (chunk, encoding, callback) { blocked.resolve(callback) }
+  })
+  slow.type = slow.set = jest.fn()
+  const stalled = cache.send({ originalUrl: '/' }, slow, { ...options, generate }).catch(err => err)
+  const unblock = await blocked.promise
+  const fast = await request()
+  fail.resolve()
+  await expect(fast.text()).rejects.toThrow()
+  const retry = await request()
+  unblock()
+  try {
+    expect(await stalled).toBe(failure)
+    const joined = await request()
+    finish.resolve()
+    expect(await retry.json()).toEqual([2])
+    expect(await joined.json()).toEqual([2])
+    expect(generate).toHaveBeenCalledTimes(2)
+  } finally {
+    finish.resolve()
+  }
+})
+
+test('a failed final generation check skips publication and completes the response', async () => {
+  options = { ...options, stream: true, memory: false }
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  generate.mockImplementationOnce(async function * () {
+    yield '[1,2]'
+    generationStore.read.mockRejectedValueOnce(new Error('Generation store unavailable'))
+  })
+  generate.mockImplementation(async function * () { yield '[3]' })
+  expect(await body()).toEqual([1, 2])
+  expect(await body()).toEqual([3])
+  expect(await body()).toEqual([3])
+  expect(generate).toHaveBeenCalledTimes(2)
 })
 
 test('an aborted download does not interrupt another reader or corrupt the cache', async () => {
