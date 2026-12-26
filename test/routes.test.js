@@ -269,6 +269,34 @@ describe.each(['standalone', 'passenger'])('%s HTTP route coverage', mode => {
     expect(response.text).toContain(`value=".package(url: &quot;${info.clone_url}&quot;, branch: &quot;${info.default_branch}&quot;)"`)
   })
 
+  test.each([
+    '/usr/src/package/Sources/gravity-lang',
+    '/usr/src/package/Editor/StudioCore',
+    './LocalPackage',
+    'C:\\packages\\LocalPackage',
+    'https://[invalid',
+    undefined,
+    null
+  ])('the package page renders dependencies with URL %s without failing', async url => {
+    record.dependencies.dependencies = [
+      { name: 'Local<Package>', url, version: 'unspecified' },
+      { name: 'RemotePackage', url: 'https://github.com/example/remote.git', version: '1.2.3' },
+      { name: 'OtherHostPackage', url: 'https://example.com/other.git', version: '2.0.0' }
+    ]
+
+    const response = await request('GET', '/owner/repo')
+    expect(response.status).toBe(200)
+    const dependencies = response.text.split('<h3>Dependencies</h3>')[1].split('</ul>')[0]
+    expect(dependencies).toContain('Local&lt;Package&gt;<span')
+    expect(dependencies).toContain('href="/example/remote">RemotePackage</a>')
+    expect(dependencies).toContain('OtherHostPackage')
+    expect(dependencies.match(/<a /g)).toHaveLength(1)
+    expect(dependencies).not.toContain('href="' + url + '"')
+    expect(dependencies).toContain('unspecified')
+    expect(dependencies).toContain('1.2.3')
+    expect(dependencies).toContain('2.0.0')
+  })
+
   test.each(routes)('$method $route works with valid inputs and permissions', async example => {
     const url = example.url || example.route
     const options = { auth: example.auth, headers: {} }
