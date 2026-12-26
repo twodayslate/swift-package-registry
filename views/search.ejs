@@ -27,10 +27,7 @@
     </details>
 </form>
 
-<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-    <h2 class="mb-0">Swift Packages</h2>
-    <%- include('search-pagination') %>
-</div>
+<h2>Swift Packages</h2>
 <% if (!packages.length) { %>
     <% if (page.number > 1) { %>
         <p>No results on this page. <a href="<%= page.url('/search', 1) %>">Return to the first page</a></p>
@@ -61,8 +58,6 @@
   <% }); %>
   </tbody>
 </table>
-<div class="d-flex justify-content-center">
-    <%- include('search-pagination') %>
-</div>
 <% } %>
+<%- include('search-pagination') %>
 </div>

@@ -221,6 +221,8 @@ test('page links preserve the search expression, repeated topics and page size, 
   }
   expect(findAll).toHaveBeenCalledTimes(1)
   const html = await (await request('/search' + url(2))).text()
+  expect(html.match(/aria-label="Search result pages"/g)).toHaveLength(1)
+  expect(html.indexOf('aria-label="Search result pages"')).toBeGreaterThan(html.indexOf('</table>'))
   expect(html).toContain('href="/search' + url(1).replaceAll('&', '&amp;') + '"')
   expect(html).toContain('href="/search' + url(3).replaceAll('&', '&amp;') + '"')
   expect(html).toContain('href="/three/lib"')
@@ -232,6 +234,7 @@ test('page links preserve the search expression, repeated topics and page size, 
   expect(await (await request('/search.json' + url(4))).json()).toEqual([])
   const empty = await (await request('/search' + url(4))).text()
   expect(empty).toContain('Return to the first page')
+  expect(empty.indexOf('rel="prev"')).toBeGreaterThan(empty.indexOf('Return to the first page'))
   expect(empty).not.toContain('rel="next"')
 })
 

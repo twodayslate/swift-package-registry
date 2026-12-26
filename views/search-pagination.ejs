@@ -1,6 +1,6 @@
 <% if (page.number > 1 || hasNext) { %>
     <nav aria-label="Search result pages">
-        <ul class="pagination mb-0">
+        <ul class="pagination justify-content-center mb-0">
             <% if (page.number > 1) { %>
                 <li class="page-item"><a class="page-link" rel="prev" href="<%= page.url('/search', page.number - 1) %>">Previous</a></li>
             <% } else { %>

@@ -91,7 +91,7 @@ value when combining filters, for example `markdown stars:>100 -beta topic:swift
 Use `page` (starting at 1) and `per_page` (1–100) to request a specific page,
 for example `/search.json?term=markdown&page=2&per_page=25`. Invalid or repeated
 pagination parameters return HTTP 400. A page beyond the results returns an
-empty array. The website shows **Previous** and **Next** controls.
+empty array. The website shows **Previous** and **Next** below the results.
 
 JSON clients that previously expected every match in one response should follow
 the `rel="next"` URL in the HTTP `Link` header until it is absent. The header
