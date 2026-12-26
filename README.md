@@ -111,10 +111,12 @@ abandoned generation directories during builds.
 On a cache miss, the server sends the opening bracket immediately and streams
 records as it reads batches of 100 from PostgreSQL. The server asks nginx to
 disable response buffering with `X-Accel-Buffering: no`. Concurrent downloads
-can read the beginning of the export from the temporary file while the same
-database scan continues. Downloads finish without waiting for the final cache
-generation check. The server discards the temporary file if packages changed
-during the scan, the check fails or it takes longer than 30 seconds.
+share the initial file lookup and can read the beginning of the export from
+the temporary file while the same database scan continues. Downloads finish
+without waiting for the final cache generation check. The server discards the
+temporary file if packages changed during the scan or the check fails. The
+check has a 30-second deadline, and PostgreSQL enforces the remaining time
+on the validation query without changing the timeout for other requests.
 `HEAD /all.json` checks the route without starting a database scan.
 
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached

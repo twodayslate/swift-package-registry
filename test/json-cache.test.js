@@ -302,6 +302,63 @@ test.each([{}, { range: 'bytes=1-2' }])('a file removed between stat and open le
   expect(response.headers.get('x-accel-buffering')).toBe('no')
 })
 
+test('overlapping cold downloads share the initial file lookup', async () => {
+  options = { ...options, stream: true, memory: false }
+  generate.mockImplementation(async function * () { yield '[1,2]' })
+  const lookup = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const stat = fs.promises.stat.bind(fs.promises)
+  jest.spyOn(fs.promises, 'stat').mockImplementationOnce(async filename => {
+    lookup.resolve()
+    await resume.promise
+    return stat(filename)
+  })
+  const first = body()
+  await lookup.promise
+  const joined = Promise.withResolvers()
+  const read = generationStore.read.getMockImplementation()
+  generationStore.read.mockImplementationOnce(async () => {
+    setImmediate(joined.resolve)
+    return read()
+  })
+  const second = body()
+  await joined.promise
+  resume.resolve()
+  expect(await Promise.all([first, second])).toEqual([[1, 2], [1, 2]])
+  expect(fs.promises.stat).toHaveBeenCalledTimes(1)
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
+test('a reader arriving just before publication cannot start a second scan', async () => {
+  options = { ...options, stream: true, memory: false }
+  const finish = Promise.withResolvers()
+  const published = nextFileOperation('rename')
+  generate.mockImplementation(async function * () {
+    yield '[1'
+    await finish.promise
+    yield ',2]'
+  })
+  const first = await request()
+  // If the second request looks up the file instead of joining the scan,
+  // deliver its ENOENT only after the first scan publishes and detaches.
+  const stat = fs.promises.stat.bind(fs.promises)
+  jest.spyOn(fs.promises, 'stat').mockImplementationOnce(async filename => {
+    try {
+      return await stat(filename)
+    } catch (error) {
+      finish.resolve()
+      await published
+      await new Promise(resolve => setImmediate(resolve))
+      throw error
+    }
+  })
+  const second = await request()
+  finish.resolve()
+  expect(await first.json()).toEqual([1, 2])
+  expect(await second.json()).toEqual([1, 2])
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
 test('invalidation during a download never restarts that stream or publishes it to the new generation', async () => {
   options = { ...options, stream: true, memory: false }
   const finish = Promise.withResolvers()
@@ -538,6 +595,7 @@ test('a stalled validation releases its temporary file and cannot publish later'
   generate.mockImplementation(async function * () { yield '[2]' })
   try {
     expect(await body()).toEqual([1])
+    expect(generationStore.read).toHaveBeenLastCalledWith({ deadline: Date.now() + 30_000 })
     await jest.advanceTimersByTimeAsync(30_000)
     await removed
   } finally {

@@ -14,7 +14,8 @@ const registerApp = require('..')
 const db = require('../models')
 const { savePublicMetadata, markExistingPrivate, skippedError } = require('../lib/package-visibility')
 
-const sequelize = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr', {
+const databaseUrl = process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr'
+const sequelize = new Sequelize(databaseUrl, {
   logging: false,
   define: { tableName: 'api_test_' + process.pid + '_' + Date.now() }
 })
@@ -317,7 +318,7 @@ test('a failed generation update rolls back an autocommitted package privacy cha
   expect(await search('markdown')).toContain('docs/markdown')
   const generation = await generationStore.read()
   const blocker = await sequelize.transaction()
-  const writer = new Sequelize(process.env.POSTGRESQL_SERVER || 'postgres://localhost:5432/spr', {
+  const writer = new Sequelize(databaseUrl, {
     logging: false,
     define: { tableName: Package.getTableName() }
   })
@@ -338,6 +339,33 @@ test('a failed generation update rolls back an autocommitted package privacy cha
   } finally {
     if (!blocker.finished) await blocker.rollback()
     await writer.close()
+  }
+})
+
+test('export validation cancels a blocked SQL statement and returns a clean connection to the pool', async () => {
+  const reader = new Sequelize(databaseUrl, { logging: false, pool: { max: 1 } })
+  const Generation = require('../models/json-cache-generation')(reader, Sequelize.DataTypes, {
+    tableName: JsonCacheGeneration.getTableName()
+  })
+  const store = createGenerationStore(Generation)
+  const blocker = await sequelize.transaction()
+  let timer
+  try {
+    const settings = "SELECT pg_backend_pid() AS pid, current_setting('statement_timeout') AS timeout"
+    const [before] = await reader.query(settings)
+    const table = sequelize.getQueryInterface().queryGenerator.quoteTable(JsonCacheGeneration.getTableName())
+    await sequelize.query('LOCK TABLE ' + table + ' IN ACCESS EXCLUSIVE MODE', { transaction: blocker })
+    const timeout = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Validation is still waiting on the table lock')), 2000)
+    })
+    const validation = store.read({ deadline: Date.now() + 250 })
+    await expect(Promise.race([validation, timeout])).rejects.toMatchObject({ original: { code: '57014' } })
+    const [after] = await reader.query(settings)
+    expect(after).toEqual(before)
+  } finally {
+    clearTimeout(timer)
+    await blocker.rollback()
+    await reader.close()
   }
 })
 
