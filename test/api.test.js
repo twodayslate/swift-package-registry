@@ -340,3 +340,62 @@ test('a failed generation update rolls back an autocommitted package privacy cha
     await writer.close()
   }
 })
+
+test('HEAD /all.json returns immediately without generating an export', async () => {
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/all.json', { method: 'HEAD' })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toMatch(/^application\/json/)
+  expect(await response.text()).toBe('')
+  expect(findAll).not.toHaveBeenCalled()
+  expect(app.auth).not.toHaveBeenCalled()
+})
+
+test('cold and concurrent downloads receive package rows before the final database batch', async () => {
+  await Package.bulkCreate(Array.from({ length: 100 }, (_, i) => record('export/pkg' + i)))
+  const query = findAll.getMockImplementation()
+  const lastBatch = Promise.withResolvers()
+  const blocked = Promise.withResolvers()
+  findAll.mockImplementationOnce(query).mockImplementationOnce(async options => {
+    blocked.resolve()
+    await lastBatch.promise
+    return query.call(Package, options)
+  })
+
+  async function download () {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/all.json', {
+      signal: AbortSignal.timeout(3000)
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-accel-buffering')).toBe('no')
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let prefix = ''
+    while (!prefix.includes('docs/markdown')) {
+      const { done, value } = await reader.read()
+      expect(done).toBe(false)
+      prefix += value
+    }
+    return async () => {
+      let text = prefix
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) return JSON.parse(text)
+        text += value
+      }
+    }
+  }
+
+  let first, second
+  try {
+    first = await download()
+    await blocked.promise
+    second = await download()
+    expect(findAll).toHaveBeenCalledTimes(2)
+  } finally {
+    lastBatch.resolve()
+  }
+  const rows = await first()
+  expect(rows).toHaveLength(104)
+  expect(await second()).toEqual(rows)
+  expect(await (await request('/all.json')).json()).toEqual(rows)
+  expect(findAll).toHaveBeenCalledTimes(2)
+})

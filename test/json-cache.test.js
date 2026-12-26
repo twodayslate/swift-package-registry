@@ -28,7 +28,10 @@ beforeEach(async () => {
   generate = jest.fn(async () => JSON.stringify({ value: 'fresh' }))
   const app = express()
   app.get('/{*path}', (req, res, next) => cache.send(req, res, { ...options, generate }).catch(next))
-  app.use((err, req, res, next) => res.status(500).json({ error: err.message }))
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return res.destroy()
+    res.status(500).json({ error: err.message })
+  })
   server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
 })
@@ -251,4 +254,112 @@ test('an unavailable generation store never serves a cached response', async () 
   generationStore.read.mockRejectedValueOnce(new Error('Generation store unavailable'))
   expect((await request()).status).toBe(500)
   expect(await body()).toEqual({ value: 'fresh' })
+})
+
+test('disk hits work under the default hidden .cache directory', async () => {
+  cache = createJsonCache({ directory: path.join(directory, '.cache', 'json') })
+  options.memory = false
+  expect(await body()).toEqual({ value: 'fresh' })
+  expect(await body()).toEqual({ value: 'fresh' })
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
+test('invalidation during a download never restarts that stream or publishes it to the new generation', async () => {
+  options = { ...options, stream: true, memory: false }
+  const finish = Promise.withResolvers()
+  generate.mockImplementationOnce(async function * () {
+    yield '["old",'
+    await finish.promise
+    yield '"end"]'
+  })
+  generate.mockImplementation(async function * () { yield '["new"]' })
+  const first = await request()
+  try {
+    await cache.invalidate()
+    expect(await body()).toEqual(['new'])
+  } finally {
+    finish.resolve()
+  }
+  expect(await first.json()).toEqual(['old', 'end'])
+  expect(await body()).toEqual(['new'])
+  expect(generate).toHaveBeenCalledTimes(2)
+})
+
+test('streaming falls back to the iterator when the cache disk cannot be opened', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  const filename = path.join(directory, 'blocked')
+  await fs.promises.writeFile(filename, 'not a directory')
+  cache = createJsonCache({ directory: filename })
+  options = { ...options, stream: true, memory: false }
+  generate.mockImplementation(async function * () { yield '[1,'; yield '2]' })
+  expect(await body()).toEqual([1, 2])
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
+test('a disk that fills mid-export lets both active readers finish without caching partial JSON', async () => {
+  options = { ...options, stream: true, memory: false }
+  const resume = Promise.withResolvers()
+  const open = fs.promises.open.bind(fs.promises)
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  jest.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+    const file = await open(...args)
+    const write = file.writeFile.bind(file)
+    jest.spyOn(file, 'writeFile').mockImplementationOnce(write)
+      .mockRejectedValueOnce(Object.assign(new Error('Full disk'), { code: 'ENOSPC' }))
+    return file
+  })
+  generate.mockImplementation(async function * () {
+    yield '[1'
+    await resume.promise
+    yield ',2'
+    yield ',3]'
+  })
+  const first = await request()
+  const second = await request()
+  resume.resolve()
+  expect(await first.json()).toEqual([1, 2, 3])
+  expect(await second.json()).toEqual([1, 2, 3])
+  expect(generate).toHaveBeenCalledTimes(1)
+  expect(await body()).toEqual([1, 2, 3])
+  expect(generate).toHaveBeenCalledTimes(2)
+  expect(await fs.promises.readdir(path.join(directory, await generationStore.read()))).toEqual([])
+})
+
+test('an aborted download does not interrupt another reader or corrupt the cache', async () => {
+  options = { ...options, stream: true, memory: false }
+  const finish = Promise.withResolvers()
+  const value = '📦'.repeat(50000)
+  generate.mockImplementation(async function * () {
+    yield '[' + JSON.stringify(value)
+    await finish.promise
+    yield ',2]'
+  })
+  const first = await request()
+  const second = await request()
+  try {
+    await first.body.cancel()
+  } finally {
+    finish.resolve()
+  }
+  expect(await second.json()).toEqual([value, 2])
+  expect(await body()).toEqual([value, 2])
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
+test('a database failure after sending bytes aborts the download and discards the partial file', async () => {
+  options = { ...options, stream: true, memory: false }
+  const fail = Promise.withResolvers()
+  generate.mockImplementationOnce(async function * () {
+    yield '[1'
+    await fail.promise
+    throw new Error('Database unavailable')
+  })
+  generate.mockImplementation(async function * () { yield '[2]' })
+  const response = await request()
+  fail.resolve()
+  await expect(response.text()).rejects.toThrow()
+  expect(await body()).toEqual([2])
+  const files = await fs.promises.readdir(path.join(directory, await generationStore.read()))
+  expect(files).toHaveLength(1)
+  expect(files[0]).toMatch(/\.json$/)
 })

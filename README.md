@@ -102,13 +102,19 @@ the top collection for twelve hours, and owner collections for six hours.
 These cached JSON endpoints use disk storage plus a bounded memory cache for
 small responses. By default, up to 32 MiB of response bodies are retained in
 memory, with a 1 MiB limit per response and at most 256 memory entries. Larger
-responses stream from disk.
-`/all.json` always bypasses memory caching: it reads database rows in batches of
-100 and writes the JSON array incrementally, preserving the existing full-record
-response format. Concurrent misses for the same response share a build within
-each process. Files are published atomically, retain their original expiration
-across restarts, and expired files and abandoned generation directories are
-pruned during cache builds.
+responses stream from disk. Concurrent misses for the same response share a
+build within each process. The cache publishes complete files atomically,
+preserves their expiration across restarts and prunes expired files and
+abandoned generation directories during builds.
+
+`GET /all.json` returns the full JSON array and bypasses the memory cache.
+On a cache miss, the server sends the opening bracket immediately and streams
+records as it reads batches of 100 from PostgreSQL. The server asks nginx to
+disable response buffering with `X-Accel-Buffering: no`. Concurrent downloads
+can read the beginning of the export from the temporary file while the same
+database scan continues. If packages change during the scan, active downloads
+continue and the server discards the file. The next request uses the new cache
+generation. `HEAD /all.json` checks the route without starting a database scan.
 
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
 files across deployments; the default is `.cache/json`. Set
