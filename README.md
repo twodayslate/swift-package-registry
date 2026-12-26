@@ -112,9 +112,10 @@ On a cache miss, the server sends the opening bracket immediately and streams
 records as it reads batches of 100 from PostgreSQL. The server asks nginx to
 disable response buffering with `X-Accel-Buffering: no`. Concurrent downloads
 can read the beginning of the export from the temporary file while the same
-database scan continues. If packages change during the scan, active downloads
-continue and the server discards the file. The next request uses the new cache
-generation. `HEAD /all.json` checks the route without starting a database scan.
+database scan continues. Downloads finish without waiting for the final cache
+generation check. The server discards the temporary file if packages changed
+during the scan, the check fails or it takes longer than 30 seconds.
+`HEAD /all.json` checks the route without starting a database scan.
 
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
 files across deployments; the default is `.cache/json`. Set

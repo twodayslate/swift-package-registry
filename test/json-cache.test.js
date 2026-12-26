@@ -53,6 +53,18 @@ async function body (route = '/') {
   return response.json()
 }
 
+// HTTP completion can precede publication or cleanup of the temporary file.
+function nextFileOperation (method) {
+  const operation = fs.promises[method].bind(fs.promises)
+  const completed = Promise.withResolvers()
+  jest.spyOn(fs.promises, method).mockImplementationOnce((...args) => {
+    const result = operation(...args)
+    completed.resolve(result)
+    return result
+  })
+  return completed.promise
+}
+
 test('memory serves small responses and a fresh cache instance reuses disk after restart', async () => {
   expect(await body()).toEqual({ value: 'fresh' })
   expect(await body()).toEqual({ value: 'fresh' })
@@ -265,6 +277,31 @@ test('disk hits work under the default hidden .cache directory', async () => {
   expect(generate).toHaveBeenCalledTimes(1)
 })
 
+test.each([{}, { range: 'bytes=1-2' }])('a file removed between stat and open leaves no stale response headers (%j)', async headers => {
+  // Populate the file before exercising the streaming retry.
+  options.memory = false
+  generate.mockResolvedValueOnce('[1]')
+  expect(await body()).toEqual([1])
+  options.stream = true
+  generate.mockImplementation(async function * () { yield '[2,3,4]' })
+  const open = fs.createReadStream
+  jest.spyOn(fs, 'createReadStream').mockImplementationOnce((filename, options) => {
+    fs.unlinkSync(filename)
+    return open(filename, options)
+  })
+
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/', {
+    headers: { ...headers, connection: 'close' }
+  })
+  expect(response.status).toBe(200)
+  expect(await response.text()).toBe('[2,3,4]')
+  for (const name of ['content-length', 'content-range', 'accept-ranges', 'last-modified', 'etag']) {
+    expect(response.headers.get(name)).toBeNull()
+  }
+  expect(response.headers.get('cache-control')).toBe('no-cache')
+  expect(response.headers.get('x-accel-buffering')).toBe('no')
+})
+
 test('invalidation during a download never restarts that stream or publishes it to the new generation', async () => {
   options = { ...options, stream: true, memory: false }
   const finish = Promise.withResolvers()
@@ -297,6 +334,33 @@ test('streaming falls back to the iterator when the cache disk cannot be opened'
   expect(generate).toHaveBeenCalledTimes(1)
 })
 
+test('a failed first replay read lets the joining client restart uncached', async () => {
+  options = { ...options, stream: true, memory: false }
+  const finish = Promise.withResolvers()
+  const open = fs.promises.open.bind(fs.promises)
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  jest.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+    const file = await open(...args)
+    jest.spyOn(file, 'read').mockRejectedValueOnce(Object.assign(new Error('Read failure'), { code: 'EIO' }))
+    return file
+  })
+  generate.mockImplementationOnce(async function * () {
+    yield '[1'
+    await finish.promise
+    yield ',2]'
+  })
+  generate.mockImplementation(async function * () { yield '[1,2]' })
+
+  const first = await request()
+  try {
+    expect(await body()).toEqual([1, 2])
+    expect(generate).toHaveBeenCalledTimes(2)
+  } finally {
+    finish.resolve()
+    expect(await first.json()).toEqual([1, 2])
+  }
+})
+
 function failSecondCacheWrite () {
   const open = fs.promises.open.bind(fs.promises)
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -312,6 +376,7 @@ function failSecondCacheWrite () {
 test('a disk that fills mid-export lets both active readers finish without caching partial JSON', async () => {
   options = { ...options, stream: true, memory: false }
   const resume = Promise.withResolvers()
+  const removed = nextFileOperation('rm')
   failSecondCacheWrite()
   generate.mockImplementation(async function * () {
     yield '[1'
@@ -327,6 +392,7 @@ test('a disk that fills mid-export lets both active readers finish without cachi
   expect(generate).toHaveBeenCalledTimes(1)
   expect(await body()).toEqual([1, 2, 3])
   expect(generate).toHaveBeenCalledTimes(2)
+  await removed
   expect(await fs.promises.readdir(path.join(directory, await generationStore.read()))).toEqual([])
 })
 
@@ -408,6 +474,41 @@ test('a stalled reader of a failed export cannot block a retry or evict the repl
   }
 })
 
+test('downloads finish while the final generation check is blocked', async () => {
+  options = { ...options, stream: true, memory: false }
+  const generation = await generationStore.read()
+  const checking = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const published = nextFileOperation('rename')
+  generate.mockImplementation(async function * () {
+    yield '[1,2]'
+    generationStore.read.mockImplementationOnce(() => {
+      checking.resolve()
+      return release.promise
+    })
+  })
+
+  const first = await request()
+  await checking.promise
+  let timeout
+  try {
+    const downloads = Promise.all([first.json(), body()])
+    const deadline = new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('Waiting for cache validation to end the response')), 1500)
+    })
+    expect(await Promise.race([downloads, deadline])).toEqual([[1, 2], [1, 2]])
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(fs.promises.rename).not.toHaveBeenCalled()
+  } finally {
+    clearTimeout(timeout)
+    release.resolve(generation)
+  }
+  await published
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual([1, 2])
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
 test('a failed final generation check skips publication and completes the response', async () => {
   options = { ...options, stream: true, memory: false }
   jest.spyOn(console, 'error').mockImplementation(() => {})
@@ -420,6 +521,32 @@ test('a failed final generation check skips publication and completes the respon
   expect(await body()).toEqual([3])
   expect(await body()).toEqual([3])
   expect(generate).toHaveBeenCalledTimes(2)
+})
+
+test('a stalled validation releases its temporary file and cannot publish later', async () => {
+  options = { ...options, stream: true, memory: false }
+  const generation = await generationStore.read()
+  const release = Promise.withResolvers()
+  const removed = nextFileOperation('rm')
+  const rename = jest.spyOn(fs.promises, 'rename')
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  generate.mockImplementationOnce(async function * () {
+    yield '[1]'
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
+    generationStore.read.mockReturnValueOnce(release.promise)
+  })
+  generate.mockImplementation(async function * () { yield '[2]' })
+  try {
+    expect(await body()).toEqual([1])
+    await jest.advanceTimersByTimeAsync(30_000)
+    await removed
+  } finally {
+    jest.useRealTimers()
+    release.resolve(generation)
+  }
+  expect(await fs.promises.readdir(path.join(directory, generation))).toEqual([])
+  expect(rename).not.toHaveBeenCalled()
+  expect(await body()).toEqual([2])
 })
 
 test('an aborted download does not interrupt another reader or corrupt the cache', async () => {
@@ -446,6 +573,8 @@ test('an aborted download does not interrupt another reader or corrupt the cache
 test('a database failure after sending bytes aborts the download and discards the partial file', async () => {
   options = { ...options, stream: true, memory: false }
   const fail = Promise.withResolvers()
+  const removed = nextFileOperation('rm')
+  const published = nextFileOperation('rename')
   generate.mockImplementationOnce(async function * () {
     yield '[1'
     await fail.promise
@@ -456,6 +585,7 @@ test('a database failure after sending bytes aborts the download and discards th
   fail.resolve()
   await expect(response.text()).rejects.toThrow()
   expect(await body()).toEqual([2])
+  await Promise.all([removed, published])
   const files = await fs.promises.readdir(path.join(directory, await generationStore.read()))
   expect(files).toHaveLength(1)
   expect(files[0]).toMatch(/\.json$/)
