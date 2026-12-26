@@ -95,8 +95,8 @@ afterAll(async () => {
   await sequelize.close()
 })
 
-function request (path) {
-  return global.fetch('http://127.0.0.1:' + server.address().port + path)
+function request (path, options) {
+  return global.fetch('http://127.0.0.1:' + server.address().port + path, options)
 }
 
 async function search (term = '') {
@@ -238,27 +238,40 @@ test('page links preserve the search expression, repeated topics and page size, 
   expect(empty).not.toContain('rel="next"')
 })
 
-test('large JSON pages retain navigation on disk and lose stale links after invalidation', async () => {
-  const readme = 'x'.repeat(1024 * 1024)
+test.each([
+  ['memory', 16, 1],
+  ['disk', 1024 * 1024, 0]
+])('JSON pages cached in %s revalidate when only the next link changes', async (_, size, memoryEntries) => {
+  const readme = 'x'.repeat(size)
   await Package.bulkCreate([
     record('first/large', { stargazers_count: 200 }, { readme, topics: ['large'] }),
     record('last/large', {}, { topics: ['large'] })
   ])
   const path = '/search.json?topic=large&per_page=1'
   findAll.mockClear()
-  for (let i = 0; i < 2; i++) {
-    const response = await request(path)
-    expect(response.headers.get('link')).toBe('</search.json?topic=large&page=2&per_page=1>; rel="next"')
-    const rows = await response.json()
-    expect(rows).toHaveLength(1)
-    expect(rows[0].readme).toBe(readme)
-  }
-  expect(jsonCache.stats().memoryEntries).toBe(0)
+  const first = await request(path)
+  const etag = first.headers.get('etag')
+  expect(etag).toBeTruthy()
+  expect(first.headers.has('last-modified')).toBe(false)
+  expect(first.headers.get('link')).toBe('</search.json?topic=large&page=2&per_page=1>; rel="next"')
+  const rows = await first.json()
+  expect(rows).toHaveLength(1)
+  expect(rows[0].readme).toBe(readme)
+
+  // Without an explicit cache policy, fetch adds no-cache and forces a 200.
+  const revalidate = () => request(path, { headers: { 'If-None-Match': etag, 'Cache-Control': 'max-age=0' } })
+  const cached = await revalidate()
+  expect(cached.status).toBe(304)
+  expect(cached.headers.get('link')).toBe(first.headers.get('link'))
+  expect(jsonCache.stats().memoryEntries).toBe(memoryEntries)
   expect(findAll).toHaveBeenCalledTimes(1)
+
   await Package.destroy({ where: { 'info.full_name': 'last/large' } })
-  const updated = await request(path)
+  const updated = await revalidate()
+  expect(updated.status).toBe(200)
+  expect(updated.headers.get('etag')).not.toBe(etag)
   expect(updated.headers.has('link')).toBe(false)
-  expect(await updated.json()).toHaveLength(1)
+  expect(await updated.json()).toEqual(rows)
   expect(findAll).toHaveBeenCalledTimes(2)
 })
 
