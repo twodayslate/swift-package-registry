@@ -102,13 +102,22 @@ the top collection for twelve hours, and owner collections for six hours.
 These cached JSON endpoints use disk storage plus a bounded memory cache for
 small responses. By default, up to 32 MiB of response bodies are retained in
 memory, with a 1 MiB limit per response and at most 256 memory entries. Larger
-responses stream from disk.
-`/all.json` always bypasses memory caching: it reads database rows in batches of
-100 and writes the JSON array incrementally, preserving the existing full-record
-response format. Concurrent misses for the same response share a build within
-each process. Files are published atomically, retain their original expiration
-across restarts, and expired files and abandoned generation directories are
-pruned during cache builds.
+responses stream from disk. Concurrent misses for the same response share a
+build within each process. The cache publishes complete files atomically,
+preserves their expiration across restarts and prunes expired files and
+abandoned generation directories during builds.
+
+`GET /all.json` returns the full JSON array and bypasses the memory cache.
+On a cache miss, the server sends the opening bracket immediately and streams
+records as it reads batches of 100 from PostgreSQL. The server asks nginx to
+disable response buffering with `X-Accel-Buffering: no`. Concurrent downloads
+share the initial file lookup and can read the beginning of the export from
+the temporary file while the same database scan continues. Downloads finish
+without waiting for the final cache generation check. The server discards the
+temporary file if packages changed during the scan or the check fails. The
+check has a 30-second deadline, and PostgreSQL enforces the remaining time
+on the validation query without changing the timeout for other requests.
+`HEAD /all.json` checks the route without starting a database scan.
 
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
 files across deployments; the default is `.cache/json`. Set
@@ -149,7 +158,9 @@ Existing records remain visible to moderators and are excluded from public listi
 The moderator dashboard has **All** (`/mod`), **Processing** (`/mod/processing`)
 and **Duplicates** (`/mod/duplicates`) tabs. Each supports the same advanced
 search, and switching tabs preserves the search term. Bulk processing and
-admin-only deletion stay scoped to the active tab and search.
+admin-only deletion stay scoped to the active tab and search. To reprocess
+all eligible packages, open **All**, clear the search, choose **Select All**
+and then **Process Selected**.
 
 The Duplicates tab groups records by GitHub repository ID, including IDs stored
 only in legacy repository metadata, or by repository name (ignoring case and

@@ -36,24 +36,6 @@ module.exports = async (app, options = {}) => {
   }
   app.log.info('synced')
 
-  if (process.env.REPROCESS_ALL === 'True') {
-    app.log.info('Reporecessing all packages')
-    db.Package.update(
-      {
-        processing: true
-      },
-      {
-        where: {}
-      }
-    )
-      .then(function (rows) {
-        console.log('modified', rows)
-      })
-      .catch(function (err) {
-        console.log('caught an error', err)
-      })
-  }
-
   const expressApp = express()
   expressApp.use(express.static(path.join(__dirname, 'public')))
   // Keep browser dependencies in the lockfile alongside the server packages.
