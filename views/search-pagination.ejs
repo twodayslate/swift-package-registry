@@ -1,0 +1,17 @@
+<% if (page.number > 1 || hasNext) { %>
+    <nav aria-label="Search result pages">
+        <ul class="pagination justify-content-center mb-0">
+            <% if (page.number > 1) { %>
+                <li class="page-item"><a class="page-link" rel="prev" href="<%= page.url('/search', page.number - 1) %>">Previous</a></li>
+            <% } else { %>
+                <li class="page-item disabled"><span class="page-link" aria-disabled="true">Previous</span></li>
+            <% } %>
+            <li class="page-item active" aria-current="page"><span class="page-link">Page <%= page.number %></span></li>
+            <% if (hasNext) { %>
+                <li class="page-item"><a class="page-link" rel="next" href="<%= page.url('/search', page.number + 1) %>">Next</a></li>
+            <% } else { %>
+                <li class="page-item disabled"><span class="page-link" aria-disabled="true">Next</span></li>
+            <% } %>
+        </ul>
+    </nav>
+<% } %>

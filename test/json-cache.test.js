@@ -74,6 +74,36 @@ test('memory serves small responses and a fresh cache instance reuses disk after
   expect(generate).toHaveBeenCalledTimes(1)
 })
 
+test('a cached page keeps its next link across restarts and drops it on expiry', async () => {
+  options.onPage = jest.fn()
+  generate.mockResolvedValueOnce({ body: '[1]', hasNext: true })
+    .mockResolvedValueOnce({ body: '[2]', hasNext: false })
+  expect(await body()).toEqual([1])
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual([1])
+  expect(options.onPage.mock.calls).toEqual([[true], [true]])
+  expect(generate).toHaveBeenCalledTimes(1)
+
+  const folder = path.join(directory, await generationStore.read())
+  const [name] = await fs.promises.readdir(folder)
+  await fs.promises.utimes(path.join(folder, name), new Date(0), new Date(0))
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual([2])
+  cache = createJsonCache({ directory })
+  expect(await body()).toEqual([2])
+  expect(options.onPage).toHaveBeenLastCalledWith(false)
+  expect(generate).toHaveBeenCalledTimes(2)
+  expect(await fs.promises.readdir(folder)).toHaveLength(1)
+})
+
+test('uncached pages send the JSON array and report whether another page exists', async () => {
+  cache = createJsonCache({ directory, generationStore: null })
+  options.onPage = jest.fn()
+  generate.mockResolvedValue({ body: '[1,2]', hasNext: true })
+  expect(await body()).toEqual([1, 2])
+  expect(options.onPage).toHaveBeenCalledWith(true)
+})
+
 test('large responses stream from disk without reading the whole file into memory', async () => {
   const value = 'x'.repeat(4096)
   generate.mockImplementation(async function * () {
