@@ -261,11 +261,12 @@ describe.each(['standalone', 'passenger'])('%s HTTP route coverage', mode => {
   test.each([
     ['v1.2', '1.2.0'],
     ['v1.2.3-dev.1', '1.2.3-dev.1']
-  ])('the package installation snippet normalizes tag %s to %s', async (tag, version) => {
+  ])('renders SwiftPM release and branch snippets with tag %s normalized to %s', async (tag, version) => {
     record.latest_release.tag_name = tag
     const response = await request('GET', '/owner/repo')
     expect(response.status).toBe(200)
-    expect(response.text).toContain('.upToNextMajor(from: &quot;' + version + '&quot;)')
+    expect(response.text).toContain(`value=".package(url: &quot;${info.clone_url}&quot;, .upToNextMajor(from: &quot;${version}&quot;))"`)
+    expect(response.text).toContain(`value=".package(url: &quot;${info.clone_url}&quot;, branch: &quot;${info.default_branch}&quot;)"`)
   })
 
   test.each(routes)('$method $route works with valid inputs and permissions', async example => {
