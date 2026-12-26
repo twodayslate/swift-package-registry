@@ -149,7 +149,9 @@ Existing records remain visible to moderators and are excluded from public listi
 The moderator dashboard has **All** (`/mod`), **Processing** (`/mod/processing`)
 and **Duplicates** (`/mod/duplicates`) tabs. Each supports the same advanced
 search, and switching tabs preserves the search term. Bulk processing and
-admin-only deletion stay scoped to the active tab and search.
+admin-only deletion stay scoped to the active tab and search. To reprocess
+all eligible packages, open **All**, clear the search, choose **Select All**
+and then **Process Selected**.
 
 The Duplicates tab groups records by GitHub repository ID, including IDs stored
 only in legacy repository metadata, or by repository name (ignoring case and
