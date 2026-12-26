@@ -175,6 +175,100 @@ test('HTML search retains its page setup and matches JSON search ordering', asyn
   expect(count).toHaveBeenCalledTimes(1)
 })
 
+test('HTML and JSON default to 50 results, with stable ties and no next link on a full last page', async () => {
+  // Together with the three visible fixtures this makes exactly two pages.
+  const names = Array.from({ length: 97 }, (_, i) => 'org' + i + '/kit')
+  await Package.bulkCreate(names.map(name => record(name)))
+  const expected = ['docs/beta', 'docs/renderer', 'docs/markdown', ...names]
+  findAll.mockClear()
+
+  const first = await request('/search.json')
+  expect(first.headers.get('x-page')).toBe('1')
+  expect(first.headers.get('x-per-page')).toBe('50')
+  expect(first.headers.get('link')).toBe('</search.json?page=2&per_page=50>; rel="next"')
+  const rows = await first.json()
+  expect(rows.map(pkg => pkg.info.full_name)).toEqual(expected.slice(0, 50))
+  const last = await request('/search.json?page=2&per_page=50')
+  expect(last.headers.get('link')).toBe('</search.json?page=1&per_page=50>; rel="prev"')
+  expect((await last.json()).map(pkg => pkg.info.full_name)).toEqual(expected.slice(50))
+  expect(findAll.mock.calls.map(([{ limit, offset }]) => [limit, offset])).toEqual([[51, 0], [51, 50]])
+  expect(count).not.toHaveBeenCalled()
+
+  const html = await (await request('/search')).text()
+  expect(html.match(/<tbody>[\s\S]*?<\/tbody>/)[0].match(/<tr>/g)).toHaveLength(50)
+  expect(html).toContain('rel="next" href="/search?page=2&amp;per_page=50"')
+  expect(html).not.toContain('rel="prev"')
+  const second = await (await request('/search?page=2')).text()
+  expect(second).toContain('rel="prev" href="/search?page=1&amp;per_page=50"')
+  expect(second).not.toContain('rel="next"')
+  expect(second).not.toContain('href="/' + expected[49] + '"')
+  expect(second).toContain('href="/' + expected[50] + '"')
+})
+
+test('page links preserve the search expression, repeated topics and page size, including on cache hits', async () => {
+  const names = ['one/lib', 'two/lib', 'three/lib', 'four/lib', 'five/lib']
+  await Package.bulkCreate(names.map(name => record(name, {}, { topics: ['swiftui', 'extra'] })))
+  const filters = '?term=markdown+-beta&topic=swiftui&topic=extra'
+  const url = page => filters + '&page=' + page + '&per_page=2'
+  const links = '</search.json' + url(1) + '>; rel="prev", </search.json' + url(3) + '>; rel="next"'
+  findAll.mockClear()
+  for (let i = 0; i < 2; i++) {
+    const response = await request('/search.json' + url(2))
+    expect(response.headers.get('link')).toBe(links)
+    expect(response.headers.get('x-page')).toBe('2')
+    expect(response.headers.get('x-per-page')).toBe('2')
+    expect((await response.json()).map(row => row.info.full_name)).toEqual(names.slice(2, 4))
+  }
+  expect(findAll).toHaveBeenCalledTimes(1)
+  const html = await (await request('/search' + url(2))).text()
+  expect(html).toContain('href="/search' + url(1).replaceAll('&', '&amp;') + '"')
+  expect(html).toContain('href="/search' + url(3).replaceAll('&', '&amp;') + '"')
+  expect(html).toContain('href="/three/lib"')
+  expect(html).toContain('href="/four/lib"')
+  expect(html).not.toContain('href="/five/lib"')
+  const last = await request('/search.json' + url(3))
+  expect(last.headers.get('link')).toBe('</search.json' + url(2) + '>; rel="prev"')
+  expect((await last.json()).map(row => row.info.full_name)).toEqual(['five/lib'])
+  expect(await (await request('/search.json' + url(4))).json()).toEqual([])
+  const empty = await (await request('/search' + url(4))).text()
+  expect(empty).toContain('Return to the first page')
+  expect(empty).not.toContain('rel="next"')
+})
+
+test('large JSON pages retain navigation on disk and lose stale links after invalidation', async () => {
+  const readme = 'x'.repeat(1024 * 1024)
+  await Package.bulkCreate([
+    record('first/large', { stargazers_count: 200 }, { readme, topics: ['large'] }),
+    record('last/large', {}, { topics: ['large'] })
+  ])
+  const path = '/search.json?topic=large&per_page=1'
+  findAll.mockClear()
+  for (let i = 0; i < 2; i++) {
+    const response = await request(path)
+    expect(response.headers.get('link')).toBe('</search.json?topic=large&page=2&per_page=1>; rel="next"')
+    const rows = await response.json()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].readme).toBe(readme)
+  }
+  expect(jsonCache.stats().memoryEntries).toBe(0)
+  expect(findAll).toHaveBeenCalledTimes(1)
+  await Package.destroy({ where: { 'info.full_name': 'last/large' } })
+  const updated = await request(path)
+  expect(updated.headers.has('link')).toBe(false)
+  expect(await updated.json()).toHaveLength(1)
+  expect(findAll).toHaveBeenCalledTimes(2)
+})
+
+test.each(['page=0', 'page=-1', 'page=1.5', 'page=1&page=2', 'page=9007199254740991', 'per_page=0', 'per_page=101', 'per_page=2x'])('rejects invalid pagination before searching (%s)', async query => {
+  const json = await request('/search.json?' + query)
+  expect(json.status).toBe(400)
+  expect(await json.json()).toMatchObject({ error: expect.stringContaining('page') })
+  const html = await request('/search?' + query)
+  expect(html.status).toBe(400)
+  expect(await html.text()).toContain('page')
+  expect(findAll).not.toHaveBeenCalled()
+})
+
 test('database errors reach error handling and are not cached', async () => {
   findAll.mockRejectedValueOnce(new Error('Database unavailable'))
   const response = await request('/search.json?term=markdown')
@@ -288,6 +382,7 @@ test('a private update invalidates durable responses despite cache disk failure 
     })
     const response = { type: jest.fn(), set: jest.fn(), send: jest.fn() }
     await restarted.send({ originalUrl: '/search.json?term=markdown' }, response, {
+      key: 'paged:/search.json?term=markdown&page=1&per_page=50',
       ttl: 5 * 60 * 1000,
       generate: async () => JSON.stringify(await Package.findAll({ where: { 'info.private': false } }))
     })

@@ -83,20 +83,32 @@ You can access the [Swift Package Registry](https://swiftpackageregistry.com/) v
 ## JSON API
 
 `GET /search.json?term=markdown` returns an array of package records using the same
-advanced search syntax and ordering as `/search`. Results are sorted by star count
-descending, then repository name descending. URL-encode the `term` value when
-combining filters, for example `markdown stars:>100 -beta topic:swiftui`.
+advanced search syntax and ordering as `/search`. Both routes return **50 results
+per page** by default. Results are sorted by star count descending, repository
+name descending, then package ID ascending to break ties. URL-encode the `term`
+value when combining filters, for example `markdown stars:>100 -beta topic:swiftui`.
+
+Use `page` (starting at 1) and `per_page` (1–100) to request a specific page,
+for example `/search.json?term=markdown&page=2&per_page=25`. Invalid or repeated
+pagination parameters return HTTP 400. A page beyond the results returns an
+empty array. The website shows **Previous** and **Next** controls.
+
+JSON clients that previously expected every match in one response should follow
+the `rel="next"` URL in the HTTP `Link` header until it is absent. The header
+also includes `rel="prev"` after the first page. These relative URLs preserve
+the search filters and page size. `X-Page` and `X-Per-Page` report the current
+page and requested page size.
 
 Search supports phrases, negation, parentheses, `OR`, topic/tag filters, star
 counts, commit dates (`before:`, `after:`, `date:`), processing state and errors.
 The optional `topic` query parameter also accepts repeated values. An empty or
-omitted term returns all matching public packages. Private and excluded
+omitted term pages through matching public packages. Private and excluded
 repositories are always hidden; packages with errors or still being processed
 are hidden unless the query explicitly filters those states.
 
 Public package JSON endpoints run before sessions, OAuth, GitHub calls and the
 package count used by HTML pages. Search responses are cached for five minutes,
-with separate entries for each query string. `/all.json` is cached for one day,
+with separate entries for each search, page and page size. `/all.json` is cached for one day,
 the top collection for twelve hours, and owner collections for six hours.
 
 These cached JSON endpoints use disk storage plus a bounded memory cache for
@@ -122,9 +134,9 @@ on the validation query without changing the timeout for other requests.
 Set `JSON_CACHE_DIR` to a persistent directory or mounted volume to retain cached
 files across deployments; the default is `.cache/json`. Set
 `JSON_CACHE_MEMORY_BYTES` and `JSON_CACHE_MEMORY_ENTRY_BYTES` to adjust the memory
-limits, or use zero to disable memory caching. Search and collection generation
-still materialize their query results on cache misses; the memory limits apply
-to retained responses, rather than total process memory.
+limits, or use zero to disable memory caching. Search queries fetch one page
+plus one row to determine whether another page exists. The memory limits apply
+to retained responses. They do not limit total process memory.
 
 Successful package model creates, updates and deletions invalidate all cached
 JSON responses after the write commits, including processing results and

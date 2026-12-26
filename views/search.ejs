@@ -1,5 +1,8 @@
 <div class="container" id="search">
 <form class="form my-3" action="/search" method="GET">
+    <% if (page.perPage !== 50) { %>
+        <input type="hidden" name="per_page" value="<%= page.perPage %>">
+    <% } %>
 	<div class="input-group">
     <input class="form-control form-control-lg" type="text" placeholder="Find packages" aria-label="Search Swift Package Registry" id="term" name="term" value="<%= term %>">
 
@@ -24,7 +27,17 @@
     </details>
 </form>
 
-<h2>Swift Packages</h2>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h2 class="mb-0">Swift Packages</h2>
+    <%- include('search-pagination') %>
+</div>
+<% if (!packages.length) { %>
+    <% if (page.number > 1) { %>
+        <p>No results on this page. <a href="<%= page.url('/search', 1) %>">Return to the first page</a></p>
+    <% } else { %>
+        <p>No packages match this search.</p>
+    <% } %>
+<% } else { %>
 <table class="table table-striped table-hover package-table">
 	<thead class="table-dark">
 		<tr>
@@ -48,5 +61,8 @@
   <% }); %>
   </tbody>
 </table>
-
+<div class="d-flex justify-content-center">
+    <%- include('search-pagination') %>
+</div>
+<% } %>
 </div>
